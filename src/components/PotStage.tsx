@@ -16,6 +16,7 @@ import { rawCss, type GlazeId } from '../glaze/glazes';
 import type { GlazeSurface } from '../glaze/surface';
 import { buildPotGeometry, type PotGeometry } from '../pot/geometry';
 import { radiusAt, sampleProfile, type Profile, type SampledProfile } from '../pot/profile';
+import type { FiredTextures } from '../kiln/kiln';
 import { composePot } from '../pot/render';
 import { COS_T, IDLE_SPIN, computeLayout, toScreen, type StageLayout } from '../pot/view';
 import { drawBrush, drawDipPreview, drawHandles, drawRim, drawWheel } from './stageDraw';
@@ -23,13 +24,19 @@ import { drawBrush, drawDipPreview, drawHandles, drawRim, drawWheel } from './st
 export interface PotStageHandle {
   /** Spin the pot by a number of turns, eased over a moment. */
   nudge(turns: number): void;
+  /** A copy of the pot as drawn right now, and where it sits on the stage (CSS px). */
+  snapshot(): { image: HTMLCanvasElement; x: number; y: number; w: number; h: number; floorY: number } | null;
 }
 
 interface Props {
   profile: Profile;
   surface: GlazeSurface;
-  /** 'throw' shows the shaping handles; 'glaze' routes input to the glazing tool. */
-  mode: 'throw' | 'glaze';
+  /** Fired textures to show instead of the raw surface (after the kiln). */
+  fired?: FiredTextures | null;
+  /** 'throw' shows the shaping handles; 'glaze' routes input to the glazing tool; 'view' only turns. */
+  mode: 'throw' | 'glaze' | 'view';
+  /** Hide the pot (the wheel keeps turning). */
+  hidden?: boolean;
   tool: Tool;
   glaze: GlazeId;
   bandSize: BandSize;
@@ -78,9 +85,29 @@ export function PotStage(props: Props) {
   const geoRef = useRef<PotGeometry | null>(null);
   const sampledRef = useRef<{ profile: Profile; sampled: SampledProfile } | null>(null);
 
+  const potCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   useImperativeHandle(props.ref, () => ({
     nudge(turns: number) {
       spin.current.nudge += turns;
+    },
+    snapshot() {
+      const geo = geoRef.current;
+      const src = potCanvasRef.current;
+      if (!geo || !src) return null;
+      const l = layoutRef.current;
+      const image = document.createElement('canvas');
+      image.width = src.width;
+      image.height = src.height;
+      image.getContext('2d')!.drawImage(src, 0, 0);
+      return {
+        image,
+        x: l.originX + geo.left * l.scale,
+        y: l.originY - geo.top * l.scale,
+        w: (geo.width / geo.scale) * l.scale,
+        h: (geo.height / geo.scale) * l.scale,
+        floorY: l.originY,
+      };
     },
   }));
 
@@ -104,6 +131,7 @@ export function PotStage(props: Props) {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d')!;
     const potCanvas = document.createElement('canvas');
+    potCanvasRef.current = potCanvas;
     const potCtx = potCanvas.getContext('2d')!;
     let geoKey: { profile: Profile; scale: number } | null = null;
     let image: ImageData | null = null;
@@ -175,22 +203,25 @@ export function PotStage(props: Props) {
         potCanvas.height = geo.height;
         image = potCtx.createImageData(geo.width, geo.height);
       }
-      composePot(geo, p.surface.outer, p.surface.inner, image!, { rotation: st.rotation, gloss: 0 });
+      const tex = p.mode === 'view' && p.fired ? p.fired : p.surface;
+      composePot(geo, tex.outer, tex.inner, image!, { rotation: st.rotation, time: now / 1000 });
       potCtx.putImageData(image!, 0, 0);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
-      drawWheel(ctx, l, st.rotation, sampled.rs[0]);
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(
-        potCanvas,
-        l.originX + geo.left * l.scale,
-        l.originY - geo.top * l.scale,
-        (geo.width / geo.scale) * l.scale,
-        (geo.height / geo.scale) * l.scale,
-      );
-      drawRim(ctx, l, sampled);
+      drawWheel(ctx, l, st.rotation, p.hidden ? 0 : sampled.rs[0]);
+      if (!p.hidden) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(
+          potCanvas,
+          l.originX + geo.left * l.scale,
+          l.originY - geo.top * l.scale,
+          (geo.width / geo.scale) * l.scale,
+          (geo.height / geo.scale) * l.scale,
+        );
+        drawRim(ctx, l, sampled);
+      }
 
       if (p.mode === 'throw') {
         drawHandles(ctx, l, p.profile, hover.current, d?.mode === 'handle' ? d.index : null, bigHandles.current);
@@ -297,6 +328,10 @@ export function PotStage(props: Props) {
       else startRotate(e.pointerId, x, y, e.timeStamp);
       return;
     }
+    if (p.mode === 'view') {
+      startRotate(e.pointerId, x, y, e.timeStamp);
+      return;
+    }
 
     switch (p.tool) {
       case 'turn':
@@ -355,7 +390,7 @@ export function PotStage(props: Props) {
         e.currentTarget.style.cursor =
           h === null ? 'grab' : h === p.profile.points.length - 1 ? 'move' : 'ew-resize';
       } else {
-        e.currentTarget.style.cursor = p.tool === 'turn' ? 'grab' : 'crosshair';
+        e.currentTarget.style.cursor = p.mode === 'view' || p.tool === 'turn' ? 'grab' : 'crosshair';
       }
       return;
     }
@@ -445,7 +480,9 @@ export function PotStage(props: Props) {
   const label =
     props.mode === 'throw'
       ? 'Pot on the wheel. Drag the handles to shape it, drag the pot to turn it, or use the left and right arrow keys.'
-      : 'Pot on the wheel, ready to glaze. Use the selected tool on the pot; left and right arrow keys turn it.';
+      : props.mode === 'glaze'
+        ? 'Pot on the wheel, ready to glaze. Use the selected tool on the pot; left and right arrow keys turn it.'
+        : 'The fired pot, turning on the wheel. Drag it or use the arrow keys to look all the way round.';
 
   return (
     <canvas

@@ -1,9 +1,14 @@
+import { makeRng } from '../lib/random';
+
 /**
  * The pot's surface, unwrapped.
  *
  * u (0..1) runs once around the pot; v (0..1) runs from foot (0) to lip (1).
  * Pixel x = u·width and row 0 is the lip, so the texture reads upright when you
  * look at it. The renderer samples `pixels`; anything that changes them calls touch().
+ *
+ * The alpha channel of `pixels` is gloss (0 matte – 255 glassy), not transparency.
+ * Fired surfaces may also carry glow (emissive) and shimmer (opalescence) maps.
  */
 export const TEX_W = 2048;
 export const TEX_H = 1024;
@@ -19,6 +24,10 @@ export class SurfaceTexture {
   readonly pixels: ImageData;
   /** Bumped by touch(); renderers can use it to notice changes. */
   version = 0;
+  /** Emissive light, RGBA per texel: rgb colour, a = pulse phase. */
+  glow: Uint8ClampedArray | null = null;
+  /** Opalescent shimmer strength per texel. */
+  shimmer: Uint8Array | null = null;
 
   constructor(width = TEX_W, height = TEX_H) {
     this.width = width;
@@ -42,17 +51,6 @@ export class SurfaceTexture {
     this.pixels.data.set(ctx.getImageData(0, 0, this.width, this.height).data);
     this.touch();
   }
-}
-
-/** Small seeded PRNG (xorshift32), 0..1. */
-export function makeRng(seed: number): () => number {
-  let s = seed >>> 0 || 1;
-  return () => {
-    s ^= s << 13;
-    s ^= s >>> 17;
-    s ^= s << 5;
-    return (s >>> 0) / 4294967296;
-  };
 }
 
 /** Bare clay with faint throwing rings and grog speckle, written into `out` (RGBA). */

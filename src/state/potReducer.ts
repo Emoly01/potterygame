@@ -1,5 +1,6 @@
 import type { BandSize, Decoration, StampShape, Tool } from '../glaze/decorations';
 import type { GlazeId } from '../glaze/glazes';
+import type { KilnResult } from '../kiln/result';
 import { getPreset, type PresetId } from '../pot/presets';
 import { setHeight, setPointRadius, type Profile } from '../pot/profile';
 
@@ -10,6 +11,20 @@ export interface History {
   past: Decoration[][];
   present: Decoration[];
   future: Decoration[][];
+}
+
+/**
+ * A pot after the kiln, as plain data. Its seed, shape and decorations are enough
+ * to rebuild exactly the same fired pot (M4 stores these on the shelf).
+ */
+export interface FiredPot {
+  id: string;
+  firedAt: string;
+  presetId: PresetId;
+  shaped: boolean;
+  profile: Profile;
+  decorations: Decoration[];
+  result: KilnResult;
 }
 
 export interface PotState {
@@ -24,6 +39,10 @@ export interface PotState {
   glaze: GlazeId;
   bandSize: BandSize;
   stamp: StampShape;
+  /** The pot that just came out of the kiln (reveal step). */
+  fired: FiredPot | null;
+  /** Pots kept so far. In memory for now; M4 adds the shelf room and saving. */
+  shelf: FiredPot[];
 }
 
 export type PotAction =
@@ -38,7 +57,12 @@ export type PotAction =
   | { type: 'setTool'; tool: Tool }
   | { type: 'setGlaze'; glaze: GlazeId }
   | { type: 'setBandSize'; size: BandSize }
-  | { type: 'setStamp'; stamp: StampShape };
+  | { type: 'setStamp'; stamp: StampShape }
+  /** Out of the kiln: show it. */
+  | { type: 'fired'; result: KilnResult; at: string }
+  | { type: 'shelve' }
+  /** Clear the wheel for the next pot (keeps tool and glaze choices, and the shelf). */
+  | { type: 'newPot' };
 
 const HISTORY_LIMIT = 100;
 
@@ -53,6 +77,8 @@ export function initialPotState(): PotState {
     glaze: 'ashBlue',
     bandSize: 'M',
     stamp: 'moon',
+    fired: null,
+    shelf: [],
   };
 }
 
@@ -97,5 +123,35 @@ export function potReducer(state: PotState, action: PotAction): PotState {
       return { ...state, bandSize: action.size };
     case 'setStamp':
       return { ...state, stamp: action.stamp };
+    case 'fired':
+      return {
+        ...state,
+        step: 'reveal',
+        fired: {
+          id: `pot-${action.result.seed.toString(36)}-${Date.parse(action.at).toString(36)}`,
+          firedAt: action.at,
+          presetId: state.presetId,
+          shaped: state.shaped,
+          profile: state.profile,
+          decorations: h.present,
+          result: action.result,
+        },
+      };
+    case 'shelve':
+      if (!state.fired || state.shelf.some((p) => p.id === state.fired!.id)) return state;
+      return { ...state, shelf: [...state.shelf, state.fired] };
+    case 'newPot': {
+      const fresh = initialPotState();
+      return {
+        ...fresh,
+        profile: getPreset(state.presetId).profile,
+        presetId: state.presetId,
+        tool: state.tool,
+        glaze: state.glaze,
+        bandSize: state.bandSize,
+        stamp: state.stamp,
+        shelf: state.shelf,
+      };
+    }
   }
 }

@@ -104,6 +104,4 @@ export function bandHalfWidth(b: Band, u: number): number {
   return b.halfWidth * (1 + wobble(b.seed, u, 0.12));
 }
 
-export function newSeed(): number {
-  return (Math.random() * 0x7fffffff) | 0;
-}
+export { newSeed } from '../lib/random';

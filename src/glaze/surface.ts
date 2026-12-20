@@ -1,4 +1,5 @@
-import { CLAY_INNER, SurfaceTexture, TEX_H, TEX_W, fillBareClay, makeRng, paintTestPattern } from '../pot/texture';
+import { makeRng } from '../lib/random';
+import { CLAY_INNER, SurfaceTexture, TEX_H, TEX_W, fillBareClay, paintTestPattern } from '../pot/texture';
 import type { Decoration } from './decorations';
 import { GLAZES } from './glazes';
 import { LayerMap, decorationRows, replayRows } from './layers';
@@ -27,8 +28,9 @@ export class GlazeSurface {
   /** Inside of the pot: only dips reach it. */
   readonly innerLayers = new LayerMap(INNER_W, INNER_H);
 
-  private readonly base: Uint8ClampedArray;
-  private readonly innerBase: Uint8ClampedArray;
+  /** Unglazed clay under everything, outside and in (RGBA). The kiln fires these too. */
+  readonly base: Uint8ClampedArray;
+  readonly innerBase: Uint8ClampedArray;
   private readonly grain: Uint8Array;
   private readonly innerGrain: Uint8Array;
   private committed: readonly Decoration[] = [];
@@ -187,7 +189,7 @@ function colourRows(
         out[o] = base[o];
         out[o + 1] = base[o + 1];
         out[o + 2] = base[o + 2];
-        out[o + 3] = 255;
+        out[o + 3] = 0; // alpha is gloss: raw clay is matte
         continue;
       }
       // Raw glaze is powdery: lift and drop the colour a little with the grain.
@@ -206,7 +208,7 @@ function colourRows(
       out[o] = r * k;
       out[o + 1] = g * k;
       out[o + 2] = bl * k;
-      out[o + 3] = 255;
+      out[o + 3] = 0; // raw glaze is matte
     }
   }
   tex.touch();

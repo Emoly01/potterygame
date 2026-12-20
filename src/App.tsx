@@ -1,12 +1,26 @@
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { KilnDoors } from './components/KilnDoors';
 import { PotStage, type PotStageHandle } from './components/PotStage';
+import { Shatter } from './components/Shatter';
 import { StepRail } from './components/StepRail';
 import { GlazeSurface } from './glaze/surface';
+import type { Firing } from './kiln/kiln';
+import { FireStep } from './screens/FireStep';
 import { GlazePanel } from './screens/GlazePanel';
+import { RevealPanel, type RevealOutcome } from './screens/RevealPanel';
 import { ThrowPanel } from './screens/ThrowPanel';
 import { initialPotState, potReducer, type Step } from './state/potReducer';
 
-const AVAILABLE: Step[] = ['throw', 'glaze'];
+/** Which steps the rail lets you jump to, from each step. Fired pots can't go back. */
+const RAIL: Record<Step, Step[]> = {
+  throw: ['throw', 'glaze'],
+  glaze: ['throw', 'glaze'],
+  fire: ['fire'],
+  reveal: ['reveal'],
+  shelf: ['shelf'],
+};
+
+type Snapshot = NonNullable<ReturnType<PotStageHandle['snapshot']>>;
 
 export default function App() {
   const [state, dispatch] = useReducer(potReducer, undefined, initialPotState);
@@ -14,8 +28,13 @@ export default function App() {
   const [surface] = useState(
     () => new GlazeSurface({ testPattern: new URLSearchParams(location.search).has('testpattern') }),
   );
+  const [firing, setFiring] = useState<Firing | null>(null);
+  const [doorsOpen, setDoorsOpen] = useState(false);
+  const [outcome, setOutcome] = useState<RevealOutcome>('deciding');
+  const [shards, setShards] = useState<Snapshot | null>(null);
   const stage = useRef<PotStageHandle>(null);
-  const glazing = state.step === 'glaze';
+  const { step } = state;
+  const glazing = step === 'glaze';
   const history = state.decorations;
 
   useEffect(() => {
@@ -37,6 +56,33 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [glazing]);
 
+  const onFired = useCallback((f: Firing) => {
+    setFiring(f);
+    setDoorsOpen(false);
+    setOutcome('deciding');
+    dispatch({ type: 'fired', result: f.result, at: new Date().toISOString() });
+  }, []);
+
+  const smash = () => {
+    const snap = stage.current?.snapshot();
+    setOutcome('smashing');
+    if (snap) setShards(snap);
+    else setOutcome('smashed');
+  };
+  const shardsDone = useCallback(() => {
+    setShards(null);
+    setOutcome('smashed');
+  }, []);
+
+  const nextPot = () => {
+    setFiring(null);
+    setShards(null);
+    setOutcome('deciding');
+    dispatch({ type: 'newPot' });
+  };
+
+  const stageMode = step === 'throw' ? 'throw' : step === 'glaze' ? 'glaze' : 'view';
+
   return (
     <div className="app">
       <header className="app-head">
@@ -44,48 +90,72 @@ export default function App() {
           <CrowMark />
           Kiln <span className="amp">&amp;</span> Crow
         </h1>
-        <StepRail current={state.step} available={AVAILABLE} onGo={(step) => dispatch({ type: 'goTo', step })} />
+        <StepRail current={step} available={RAIL[step]} onGo={(s) => dispatch({ type: 'goTo', step: s })} />
       </header>
 
       <main className="screen">
-        <section className="stage-wrap" aria-label="Wheel">
-          <div className="candle-glow" aria-hidden="true" />
-          <PotStage
-            ref={stage}
-            profile={state.profile}
-            surface={surface}
-            mode={glazing ? 'glaze' : 'throw'}
-            tool={state.tool}
-            glaze={state.glaze}
-            bandSize={state.bandSize}
-            stamp={state.stamp}
-            onMoveHandle={(index, r, height) => dispatch({ type: 'moveHandle', index, r, height })}
-            onDecorate={(decoration) => dispatch({ type: 'decorate', decoration })}
-          />
-          {glazing && (
-            <div className="history" role="group" aria-label="History">
-              <button type="button" className="pill-btn" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}>
-                ↶ Undo
-              </button>
-              <button type="button" className="pill-btn" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}>
-                Redo ↷
-              </button>
-              <button type="button" className="pill-btn" disabled={!history.present.length} onClick={() => dispatch({ type: 'clear' })}>
-                Clear
-              </button>
-            </div>
-          )}
-          <div className="turn-buttons">
-            <button type="button" className="round-btn" aria-label="Turn left" onClick={() => stage.current?.nudge(1 / 8)}>
-              ‹
-            </button>
-            <button type="button" className="round-btn" aria-label="Turn right" onClick={() => stage.current?.nudge(-1 / 8)}>
-              ›
-            </button>
-          </div>
-        </section>
+        {step === 'fire' ? (
+          <FireStep state={state} surface={surface} onFired={onFired} />
+        ) : (
+          <>
+            <section className={`stage-wrap ${outcome === 'smashing' ? 'is-shaking' : ''}`} aria-label="Wheel">
+              <div className="candle-glow" aria-hidden="true" />
+              <PotStage
+                ref={stage}
+                profile={state.fired?.profile ?? state.profile}
+                surface={surface}
+                fired={firing?.textures}
+                mode={stageMode}
+                hidden={step === 'reveal' && (outcome === 'smashing' || outcome === 'smashed')}
+                tool={state.tool}
+                glaze={state.glaze}
+                bandSize={state.bandSize}
+                stamp={state.stamp}
+                onMoveHandle={(index, r, height) => dispatch({ type: 'moveHandle', index, r, height })}
+                onDecorate={(decoration) => dispatch({ type: 'decorate', decoration })}
+              />
+              {glazing && (
+                <div className="history" role="group" aria-label="History">
+                  <button type="button" className="pill-btn" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}>
+                    ↶ Undo
+                  </button>
+                  <button type="button" className="pill-btn" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}>
+                    Redo ↷
+                  </button>
+                  <button type="button" className="pill-btn" disabled={!history.present.length} onClick={() => dispatch({ type: 'clear' })}>
+                    Clear
+                  </button>
+                </div>
+              )}
+              {step === 'reveal' && state.fired && <KilnDoors key={state.fired.id} onOpen={() => setDoorsOpen(true)} />}
+              {shards && <Shatter snap={shards} onDone={shardsDone} />}
+              <div className="turn-buttons">
+                <button type="button" className="round-btn" aria-label="Turn left" onClick={() => stage.current?.nudge(1 / 8)}>
+                  ‹
+                </button>
+                <button type="button" className="round-btn" aria-label="Turn right" onClick={() => stage.current?.nudge(-1 / 8)}>
+                  ›
+                </button>
+              </div>
+            </section>
 
-        {glazing ? <GlazePanel state={state} dispatch={dispatch} /> : <ThrowPanel state={state} dispatch={dispatch} />}
+            {step === 'throw' && <ThrowPanel state={state} dispatch={dispatch} />}
+            {step === 'glaze' && <GlazePanel state={state} dispatch={dispatch} />}
+            {step === 'reveal' && state.fired && (
+              <RevealPanel
+                pot={state.fired}
+                open={doorsOpen}
+                outcome={outcome}
+                onShelve={() => {
+                  dispatch({ type: 'shelve' });
+                  setOutcome('shelved');
+                }}
+                onSmash={smash}
+                onNext={nextPot}
+              />
+            )}
+          </>
+        )}
       </main>
     </div>
   );

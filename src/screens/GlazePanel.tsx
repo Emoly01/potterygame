@@ -152,11 +152,13 @@ export function GlazePanel({ state, dispatch }: { state: PotState; dispatch: Dis
           <button type="button" className="secondary" onClick={() => dispatch({ type: 'goTo', step: 'throw' })}>
             ← Wheel
           </button>
-          <button type="button" className="primary" disabled title="The kiln arrives in M3">
+          <button type="button" className="primary" onClick={() => dispatch({ type: 'goTo', step: 'fire' })}>
             Fire it →
           </button>
         </div>
-        <p className="soon">The kiln arrives in M3.</p>
+        <p className="soon">
+          {state.decorations.present.length ? 'No going back once it’s in the kiln.' : 'Firing it bare is allowed. Bold, but allowed.'}
+        </p>
       </div>
     </aside>
   );
