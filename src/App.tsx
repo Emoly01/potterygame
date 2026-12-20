@@ -1,18 +1,41 @@
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
+import { PotStage, type PotStageHandle } from './components/PotStage';
 import { StepRail } from './components/StepRail';
-import { SurfaceTexture, paintBareClay, paintTestPattern } from './pot/texture';
-import { ThrowScreen } from './screens/ThrowScreen';
-import { initialPotState, potReducer } from './state/potReducer';
+import { GlazeSurface } from './glaze/surface';
+import { GlazePanel } from './screens/GlazePanel';
+import { ThrowPanel } from './screens/ThrowPanel';
+import { initialPotState, potReducer, type Step } from './state/potReducer';
+
+const AVAILABLE: Step[] = ['throw', 'glaze'];
 
 export default function App() {
   const [state, dispatch] = useReducer(potReducer, undefined, initialPotState);
-  // One unwrapped surface per pot. M2 paints decorations into it; M3 adds a fired twin.
-  const [texture] = useState(() => new SurfaceTexture());
+  // The pot's decorated surface. ?testpattern swaps bare clay for a debug grid.
+  const [surface] = useState(
+    () => new GlazeSurface({ testPattern: new URLSearchParams(location.search).has('testpattern') }),
+  );
+  const stage = useRef<PotStageHandle>(null);
+  const glazing = state.step === 'glaze';
+  const history = state.decorations;
 
   useEffect(() => {
-    if (state.surface === 'testPattern') paintTestPattern(texture);
-    else paintBareClay(texture);
-  }, [state.surface, texture]);
+    surface.setDecorations(history.present);
+  }, [history.present, surface]);
+
+  // Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z or Ctrl+Y to redo, while glazing.
+  useEffect(() => {
+    if (!glazing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z') dispatch({ type: e.shiftKey ? 'redo' : 'undo' });
+      else if (k === 'y') dispatch({ type: 'redo' });
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [glazing]);
 
   return (
     <div className="app">
@@ -21,9 +44,49 @@ export default function App() {
           <CrowMark />
           Kiln <span className="amp">&amp;</span> Crow
         </h1>
-        <StepRail current={state.step} available={['throw']} />
+        <StepRail current={state.step} available={AVAILABLE} onGo={(step) => dispatch({ type: 'goTo', step })} />
       </header>
-      <ThrowScreen state={state} dispatch={dispatch} texture={texture} />
+
+      <main className="screen">
+        <section className="stage-wrap" aria-label="Wheel">
+          <div className="candle-glow" aria-hidden="true" />
+          <PotStage
+            ref={stage}
+            profile={state.profile}
+            surface={surface}
+            mode={glazing ? 'glaze' : 'throw'}
+            tool={state.tool}
+            glaze={state.glaze}
+            bandSize={state.bandSize}
+            stamp={state.stamp}
+            onMoveHandle={(index, r, height) => dispatch({ type: 'moveHandle', index, r, height })}
+            onDecorate={(decoration) => dispatch({ type: 'decorate', decoration })}
+          />
+          {glazing && (
+            <div className="history" role="group" aria-label="History">
+              <button type="button" className="pill-btn" disabled={!history.past.length} onClick={() => dispatch({ type: 'undo' })}>
+                ↶ Undo
+              </button>
+              <button type="button" className="pill-btn" disabled={!history.future.length} onClick={() => dispatch({ type: 'redo' })}>
+                Redo ↷
+              </button>
+              <button type="button" className="pill-btn" disabled={!history.present.length} onClick={() => dispatch({ type: 'clear' })}>
+                Clear
+              </button>
+            </div>
+          )}
+          <div className="turn-buttons">
+            <button type="button" className="round-btn" aria-label="Turn left" onClick={() => stage.current?.nudge(1 / 8)}>
+              ‹
+            </button>
+            <button type="button" className="round-btn" aria-label="Turn right" onClick={() => stage.current?.nudge(-1 / 8)}>
+              ›
+            </button>
+          </div>
+        </section>
+
+        {glazing ? <GlazePanel state={state} dispatch={dispatch} /> : <ThrowPanel state={state} dispatch={dispatch} />}
+      </main>
     </div>
   );
 }

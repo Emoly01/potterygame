@@ -1,18 +1,24 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
+import {
+  BAND_WIDTHS,
+  STAMP_SIZE,
+  dipFromLine,
+  newSeed,
+  wrap01,
+  type Band,
+  type BandSize,
+  type Decoration,
+  type Dip,
+  type StampShape,
+  type Tool,
+} from '../glaze/decorations';
+import { rawCss, type GlazeId } from '../glaze/glazes';
+import type { GlazeSurface } from '../glaze/surface';
 import { buildPotGeometry, type PotGeometry } from '../pot/geometry';
 import { radiusAt, sampleProfile, type Profile, type SampledProfile } from '../pot/profile';
 import { composePot } from '../pot/render';
-import type { SurfaceTexture } from '../pot/texture';
-import {
-  COS_T,
-  IDLE_SPIN,
-  SIN_T,
-  WHEEL_R,
-  WHEEL_THICKNESS,
-  computeLayout,
-  toScreen,
-  type StageLayout,
-} from '../pot/view';
+import { COS_T, IDLE_SPIN, computeLayout, toScreen, type StageLayout } from '../pot/view';
+import { drawBrush, drawDipPreview, drawHandles, drawRim, drawWheel } from './stageDraw';
 
 export interface PotStageHandle {
   /** Spin the pot by a number of turns, eased over a moment. */
@@ -21,62 +27,84 @@ export interface PotStageHandle {
 
 interface Props {
   profile: Profile;
-  texture: SurfaceTexture;
-  /** Show and enable the shaping handles. */
-  editable: boolean;
+  surface: GlazeSurface;
+  /** 'throw' shows the shaping handles; 'glaze' routes input to the glazing tool. */
+  mode: 'throw' | 'glaze';
+  tool: Tool;
+  glaze: GlazeId;
+  bandSize: BandSize;
+  stamp: StampShape;
   onMoveHandle(index: number, r: number, height?: number): void;
+  onDecorate(d: Decoration): void;
   ref?: Ref<PotStageHandle>;
+}
+
+/** A point on the pot under the pointer. onPot is false when it was guessed from height alone. */
+interface SurfacePoint {
+  u: number;
+  v: number;
+  onPot: boolean;
 }
 
 type Drag =
   | { mode: 'handle'; pointerId: number; index: number }
-  | { mode: 'rotate'; pointerId: number; lastX: number; lastT: number; radius: number; vel: number };
+  | { mode: 'rotate'; pointerId: number; lastX: number; lastT: number; radius: number; vel: number }
+  | { mode: 'dip'; pointerId: number; start: SurfacePoint; dip: Dip }
+  | { mode: 'band'; pointerId: number; x: number; y: number; uStart: number; rotStart: number; band: Band; brushR: number }
+  | { mode: 'stamp'; pointerId: number; x: number; y: number; t: number };
 
 /** Largest render scale (buffer px per world unit); keeps big screens fast. */
 const MAX_BUFFER_SCALE = 2.6;
 /** Resolution factor while a handle is being dragged, so reshaping stays smooth. */
 const DRAG_RES = 0.5;
+/** How fast the wheel turns while a band is being painted (turns/s, same direction as idle). */
+const BAND_SPIN = -0.6;
+/** Movement (CSS px) that turns a stamp tap into a drag to rotate. */
+const TAP_SLOP = 10;
 
-export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Props) {
+export function PotStage(props: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Everything the animation loop reads lives in refs so React renders never restart it.
-  const profileRef = useRef(profile);
-  const textureRef = useRef(texture);
-  const editableRef = useRef(editable);
-  const onMoveRef = useRef(onMoveHandle);
-  profileRef.current = profile;
-  textureRef.current = texture;
-  editableRef.current = editable;
-  onMoveRef.current = onMoveHandle;
+  // Everything the animation loop and pointer handlers read lives in a ref,
+  // so React renders never restart the loop.
+  const live = useRef(props);
+  live.current = props;
 
   const spin = useRef({ rotation: 0, vel: IDLE_SPIN, nudge: 0 });
   const drag = useRef<Drag | null>(null);
   const hover = useRef<number | null>(null);
   const bigHandles = useRef(false);
   const layoutRef = useRef<StageLayout>({ scale: 1, originX: 0, originY: 0 });
+  const geoRef = useRef<PotGeometry | null>(null);
   const sampledRef = useRef<{ profile: Profile; sampled: SampledProfile } | null>(null);
 
-  useImperativeHandle(ref, () => ({
+  useImperativeHandle(props.ref, () => ({
     nudge(turns: number) {
       spin.current.nudge += turns;
     },
   }));
 
   const getSampled = (): SampledProfile => {
-    const p = profileRef.current;
+    const p = live.current.profile;
     if (sampledRef.current?.profile !== p) {
       sampledRef.current = { profile: p, sampled: sampleProfile(p, 0.5) };
     }
     return sampledRef.current.sampled;
   };
 
+  // Leaving glaze mode mid-stroke: drop the unfinished band.
+  useEffect(() => {
+    if (props.mode !== 'glaze' && drag.current?.mode === 'band') {
+      props.surface.setPending(null);
+      drag.current = null;
+    }
+  }, [props.mode, props.surface]);
+
   useEffect(() => {
     const canvas = canvasRef.current!;
     const ctx = canvas.getContext('2d')!;
     const potCanvas = document.createElement('canvas');
     const potCtx = potCanvas.getContext('2d')!;
-    let geo: PotGeometry | null = null;
     let geoKey: { profile: Profile; scale: number } | null = null;
     let image: ImageData | null = null;
     let cssW = 0;
@@ -102,10 +130,15 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       const st = spin.current;
+      const d = drag.current;
+      const p = live.current;
 
-      // Spin: drag sets velocity directly; otherwise ease back to the idle spin.
-      if (drag.current?.mode !== 'rotate') {
-        st.vel += (IDLE_SPIN - st.vel) * (1 - Math.exp(-dt * 2.2));
+      // Spin: a rotate drag sets the angle directly; otherwise ease toward the wheel's
+      // speed: idle, fast while banding, stopped while you line up a dip.
+      if (d?.mode !== 'rotate') {
+        const target = d?.mode === 'band' ? BAND_SPIN : d?.mode === 'dip' ? 0 : IDLE_SPIN;
+        const rate = d?.mode === 'band' ? 5 : d?.mode === 'dip' ? 6 : 2.2;
+        st.vel += (target - st.vel) * (1 - Math.exp(-dt * rate));
         st.rotation += st.vel * dt;
       }
       if (st.nudge !== 0) {
@@ -115,28 +148,39 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
         if (Math.abs(st.nudge) < 1e-4) st.nudge = 0;
       }
 
+      // The brush is still; the pot turns under it, so the stripe grows by however far
+      // the wheel has turned since you pressed.
+      if (d?.mode === 'band') {
+        const turned = st.rotation - d.rotStart;
+        const span = Math.min(1, Math.abs(turned));
+        const u0 = turned < 0 ? wrap01(d.uStart + turned) : d.uStart;
+        if (Math.abs(span - d.band.span) > 0.003 || (span === 1 && d.band.span !== 1)) {
+          d.band = { ...d.band, u0, span };
+          p.surface.setPending(d.band);
+        }
+      }
+
       const l = layoutRef.current;
       const sampled = getSampled();
-      const profileNow = profileRef.current;
       // Render a little above screen resolution (cheap anti-aliasing), but while a
       // handle is being pulled, rebuild at about half that and sharpen on release.
       const fullScale = Math.min(MAX_BUFFER_SCALE, l.scale * Math.max(1.5, Math.min(dpr, 2)));
-      const shaping = drag.current?.mode === 'handle';
-      const scale = shaping ? Math.max(1, fullScale * DRAG_RES) : fullScale;
-      if (!geo || geoKey?.profile !== profileNow || Math.abs(geoKey.scale - scale) > 0.01) {
-        geo = buildPotGeometry(sampleProfile(profileNow, Math.max(0.5, 1.3 / scale)), scale);
-        geoKey = { profile: profileNow, scale };
+      const scale = d?.mode === 'handle' ? Math.max(1, fullScale * DRAG_RES) : fullScale;
+      let geo = geoRef.current;
+      if (!geo || geoKey?.profile !== p.profile || Math.abs(geoKey.scale - scale) > 0.01) {
+        geo = buildPotGeometry(sampleProfile(p.profile, Math.max(0.5, 1.3 / scale)), scale);
+        geoRef.current = geo;
+        geoKey = { profile: p.profile, scale };
         potCanvas.width = geo.width;
         potCanvas.height = geo.height;
         image = potCtx.createImageData(geo.width, geo.height);
       }
-      composePot(geo, textureRef.current, image!, { rotation: st.rotation, gloss: 0 });
+      composePot(geo, p.surface.outer, p.surface.inner, image!, { rotation: st.rotation, gloss: 0 });
       potCtx.putImageData(image!, 0, 0);
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
       drawWheel(ctx, l, st.rotation, sampled.rs[0]);
-
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(
@@ -147,8 +191,13 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
         (geo.height / geo.scale) * l.scale,
       );
       drawRim(ctx, l, sampled);
-      if (editableRef.current) {
-        drawHandles(ctx, l, profileRef.current, hover.current, drag.current, bigHandles.current);
+
+      if (p.mode === 'throw') {
+        drawHandles(ctx, l, p.profile, hover.current, d?.mode === 'handle' ? d.index : null, bigHandles.current);
+      } else if (d?.mode === 'dip') {
+        drawDipPreview(ctx, l, sampled, d.dip, st.rotation, rawCss(d.dip.glaze));
+      } else if (d?.mode === 'band') {
+        drawBrush(ctx, d.x, d.y, d.brushR, rawCss(d.band.glaze));
       }
       raf = requestAnimationFrame(frame);
     };
@@ -160,20 +209,59 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
     };
   }, []);
 
-  // ---- Pointer input: mouse, touch and stylus all arrive here. ----
+  // ---- Reading the pot under the pointer ----
 
   const localPoint = (e: React.PointerEvent) => {
     const rect = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   };
 
+  /** World height of the silhouette plane at a screen y. */
+  const worldY = (py: number) => {
+    const l = layoutRef.current;
+    return (l.originY - py) / l.scale / COS_T;
+  };
+
+  /**
+   * (u, v) on the pot under a CSS point. Reads the geometry buffer, so it lands on the
+   * actual surface (curves, tilt and all). Off the pot, it falls back to the height
+   * the point lines up with.
+   */
+  const surfaceAt = (px: number, py: number): SurfacePoint => {
+    const l = layoutRef.current;
+    const geo = geoRef.current;
+    const rot = spin.current.rotation;
+    if (geo) {
+      const col = Math.floor(((px - l.originX) / l.scale - geo.left) * geo.scale);
+      const row = Math.floor((geo.top - (l.originY - py) / l.scale) * geo.scale);
+      if (col >= 0 && col < geo.width && row >= 0 && row < geo.height) {
+        const i = row * geo.width + col;
+        if (geo.kind[i] === 1) return { u: wrap01(geo.u[i] + rot), v: geo.v[i], onPot: true };
+      }
+    }
+    const s = getSampled();
+    const y = Math.max(0, Math.min(s.height, worldY(py)));
+    const r = radiusAt(s, y);
+    const sx = Math.max(-1, Math.min(1, (px - l.originX) / l.scale / r));
+    return { u: wrap01(Math.asin(sx) / (2 * Math.PI) + rot), v: y / s.height, onPot: false };
+  };
+
+  /** Converts a size on the pot (world units) into (u, v) units at height v. */
+  const surfaceScale = (v: number) => {
+    const s = getSampled();
+    const y = v * s.height;
+    const r = radiusAt(s, y);
+    const dr = (radiusAt(s, y + 1) - radiusAt(s, y - 1)) / 2;
+    return { perU: 1 / (2 * Math.PI * r), perV: 1 / (s.height * Math.sqrt(1 + dr * dr)) };
+  };
+
   const hitHandle = (px: number, py: number, touch: boolean): number | null => {
-    if (!editableRef.current) return null;
+    if (live.current.mode !== 'throw') return null;
     const l = layoutRef.current;
     const reach = touch ? 30 : 18;
     let best: number | null = null;
     let bestD = reach;
-    profileRef.current.points.forEach((pt, i) => {
+    live.current.profile.points.forEach((pt, i) => {
       for (const side of [-1, 1]) {
         const p = toScreen(l, side * pt.r, pt.y);
         const d = Math.hypot(p.x - px, p.y - py);
@@ -186,67 +274,165 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
     return best;
   };
 
+  const startRotate = (pointerId: number, x: number, y: number, t: number) => {
+    const radius = Math.max(40, radiusAt(getSampled(), worldY(y)));
+    drag.current = { mode: 'rotate', pointerId, lastX: x, lastT: t, radius, vel: 0 };
+    spin.current.nudge = 0;
+  };
+
+  // ---- Pointer input: mouse, touch and stylus all arrive here. ----
+
   const onPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (drag.current) return; // one finger at a time
+    const p = live.current;
     const touch = e.pointerType === 'touch';
     bigHandles.current = touch;
     const { x, y } = localPoint(e);
     e.currentTarget.setPointerCapture(e.pointerId);
     e.currentTarget.focus({ preventScroll: true });
-    const index = hitHandle(x, y, touch);
-    if (index !== null) {
-      drag.current = { mode: 'handle', pointerId: e.pointerId, index };
-      e.currentTarget.style.cursor = 'grabbing';
+
+    if (p.mode === 'throw') {
+      const index = hitHandle(x, y, touch);
+      if (index !== null) drag.current = { mode: 'handle', pointerId: e.pointerId, index };
+      else startRotate(e.pointerId, x, y, e.timeStamp);
       return;
     }
-    // Anywhere else: grab the pot and turn it. The grab radius is the pot's radius
-    // at that height, so the surface follows your finger.
-    const l = layoutRef.current;
-    const worldY = (l.originY - y) / l.scale / COS_T;
-    const radius = Math.max(40, radiusAt(getSampled(), worldY));
-    drag.current = { mode: 'rotate', pointerId: e.pointerId, lastX: x, lastT: e.timeStamp, radius, vel: 0 };
-    spin.current.nudge = 0;
-    e.currentTarget.style.cursor = 'grabbing';
+
+    switch (p.tool) {
+      case 'turn':
+        startRotate(e.pointerId, x, y, e.timeStamp);
+        return;
+      case 'dip': {
+        const start = surfaceAt(x, y);
+        drag.current = {
+          mode: 'dip',
+          pointerId: e.pointerId,
+          start,
+          dip: dipFromLine(p.glaze, start, start, newSeed()),
+        };
+        return;
+      }
+      case 'band': {
+        const at = surfaceAt(x, y);
+        const width = BAND_WIDTHS[p.bandSize];
+        const band: Band = {
+          kind: 'band',
+          glaze: p.glaze,
+          v: at.v,
+          halfWidth: (width / 2) * surfaceScale(at.v).perV,
+          u0: at.u,
+          span: 0,
+          seed: newSeed(),
+        };
+        drag.current = {
+          mode: 'band',
+          pointerId: e.pointerId,
+          x,
+          y,
+          uStart: at.u,
+          rotStart: spin.current.rotation,
+          band,
+          brushR: (width / 2) * layoutRef.current.scale,
+        };
+        spin.current.nudge = 0;
+        return;
+      }
+      case 'stamp':
+        drag.current = { mode: 'stamp', pointerId: e.pointerId, x, y, t: e.timeStamp };
+        return;
+    }
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { x, y } = localPoint(e);
     const d = drag.current;
     const l = layoutRef.current;
+    const p = live.current;
     if (!d) {
-      const h = hitHandle(x, y, e.pointerType === 'touch');
-      hover.current = h;
-      e.currentTarget.style.cursor = h === null ? 'grab' : h === profileRef.current.points.length - 1 ? 'move' : 'ew-resize';
+      if (p.mode === 'throw') {
+        const h = hitHandle(x, y, e.pointerType === 'touch');
+        hover.current = h;
+        e.currentTarget.style.cursor =
+          h === null ? 'grab' : h === p.profile.points.length - 1 ? 'move' : 'ew-resize';
+      } else {
+        e.currentTarget.style.cursor = p.tool === 'turn' ? 'grab' : 'crosshair';
+      }
       return;
     }
     if (d.pointerId !== e.pointerId) return;
-    if (d.mode === 'handle') {
-      const r = Math.abs(x - l.originX) / l.scale;
-      const isLip = d.index === profileRef.current.points.length - 1;
-      const height = isLip ? (l.originY - y) / l.scale / COS_T : undefined;
-      onMoveRef.current(d.index, r, height);
-    } else {
-      const dx = (x - d.lastX) / l.scale;
-      const turns = -dx / (2 * Math.PI * d.radius);
-      spin.current.rotation += turns;
-      const dt = Math.max(1, e.timeStamp - d.lastT) / 1000;
-      d.vel = d.vel * 0.6 + (turns / dt) * 0.4;
-      d.lastX = x;
-      d.lastT = e.timeStamp;
+    switch (d.mode) {
+      case 'handle': {
+        const r = Math.abs(x - l.originX) / l.scale;
+        const isLip = d.index === p.profile.points.length - 1;
+        p.onMoveHandle(d.index, r, isLip ? worldY(y) : undefined);
+        return;
+      }
+      case 'rotate': {
+        const dx = (x - d.lastX) / l.scale;
+        const turns = -dx / (2 * Math.PI * d.radius);
+        spin.current.rotation += turns;
+        const dt = Math.max(1, e.timeStamp - d.lastT) / 1000;
+        d.vel = d.vel * 0.6 + (turns / dt) * 0.4;
+        d.lastX = x;
+        d.lastT = e.timeStamp;
+        return;
+      }
+      case 'dip':
+        d.dip = dipFromLine(d.dip.glaze, d.start, surfaceAt(x, y), d.dip.seed);
+        return;
+      case 'stamp':
+        // Moved too far for a tap: it's a drag, so turn the pot instead.
+        if (Math.hypot(x - d.x, y - d.y) > TAP_SLOP) startRotate(e.pointerId, x, y, e.timeStamp);
+        return;
+      case 'band':
+        return; // the brush stays where you put it
     }
   };
 
-  const endDrag = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const endDrag = (e: React.PointerEvent<HTMLCanvasElement>, cancelled: boolean) => {
     const d = drag.current;
     if (!d || d.pointerId !== e.pointerId) return;
-    if (d.mode === 'rotate') {
-      // Fling: keep the release speed (within reason) and let it settle back to idle.
-      const stale = e.timeStamp - d.lastT > 80;
-      spin.current.vel = stale ? 0 : Math.max(-2, Math.min(2, d.vel));
-    }
+    const p = live.current;
     drag.current = null;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    e.currentTarget.style.cursor = 'grab';
+
+    switch (d.mode) {
+      case 'rotate': {
+        // Fling: keep the release speed (within reason) and let it settle back to idle.
+        const stale = e.timeStamp - d.lastT > 80;
+        spin.current.vel = stale ? 0 : Math.max(-2, Math.min(2, d.vel));
+        return;
+      }
+      case 'dip':
+        if (!cancelled && d.dip.v < 0.995) p.onDecorate(d.dip);
+        return;
+      case 'band':
+        // Kept even if the browser cancels the touch (long-press quirks): the stroke is real.
+        if (d.band.span > 0.01) p.onDecorate(d.band);
+        else p.surface.setPending(null);
+        return;
+      case 'stamp': {
+        if (cancelled) return;
+        const { x, y } = localPoint(e);
+        const at = surfaceAt(x, y);
+        if (!at.onPot) return;
+        const sc = surfaceScale(at.v);
+        // On a very thin neck, shrink the stamp rather than wrap it round.
+        const shrink = Math.min(1, 0.3 / (STAMP_SIZE * sc.perU));
+        p.onDecorate({
+          kind: 'stamp',
+          glaze: p.glaze,
+          shape: p.stamp,
+          u: at.u,
+          v: at.v,
+          w: STAMP_SIZE * sc.perU * shrink,
+          h: STAMP_SIZE * sc.perV * shrink,
+        });
+        return;
+      }
+      case 'handle':
+        return;
+    }
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -256,167 +442,26 @@ export function PotStage({ profile, texture, editable, onMoveHandle, ref }: Prop
     e.preventDefault();
   };
 
+  const label =
+    props.mode === 'throw'
+      ? 'Pot on the wheel. Drag the handles to shape it, drag the pot to turn it, or use the left and right arrow keys.'
+      : 'Pot on the wheel, ready to glaze. Use the selected tool on the pot; left and right arrow keys turn it.';
+
   return (
     <canvas
       ref={canvasRef}
       className="pot-stage"
       tabIndex={0}
-      aria-label="Pot on the wheel. Drag the handles to shape it, drag the pot to turn it, or use the left and right arrow keys."
+      aria-label={label}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
+      onPointerUp={(e) => endDrag(e, false)}
+      onPointerCancel={(e) => endDrag(e, true)}
       onPointerLeave={() => {
         if (!drag.current) hover.current = null;
       }}
       onKeyDown={onKeyDown}
+      onContextMenu={(e) => e.preventDefault()}
     />
   );
-}
-
-// ---- Drawing helpers ----
-
-function drawWheel(ctx: CanvasRenderingContext2D, l: StageLayout, rotation: number, footR: number) {
-  const cx = l.originX;
-  const cy = l.originY;
-  const rx = WHEEL_R * l.scale;
-  const ry = WHEEL_R * SIN_T * l.scale;
-  const t = WHEEL_THICKNESS * l.scale;
-
-  // Pedestal under the head.
-  ctx.fillStyle = '#1c1410';
-  ctx.beginPath();
-  ctx.moveTo(cx - rx * 0.32, cy + t);
-  ctx.lineTo(cx + rx * 0.32, cy + t);
-  ctx.lineTo(cx + rx * 0.5, cy + ry + t + 28 * l.scale);
-  ctx.lineTo(cx - rx * 0.5, cy + ry + t + 28 * l.scale);
-  ctx.closePath();
-  ctx.fill();
-
-  // Edge of the wheel head.
-  const side = ctx.createLinearGradient(cx - rx, 0, cx + rx, 0);
-  side.addColorStop(0, '#2b1e16');
-  side.addColorStop(0.35, '#5a3d2b');
-  side.addColorStop(1, '#24180f');
-  ctx.fillStyle = side;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI);
-  ctx.ellipse(cx, cy + t, rx, ry, 0, Math.PI, 0, true);
-  ctx.closePath();
-  ctx.fill();
-
-  // Top face.
-  const top = ctx.createRadialGradient(cx - rx * 0.3, cy - ry * 0.6, rx * 0.05, cx, cy, rx);
-  top.addColorStop(0, '#8a6448');
-  top.addColorStop(0.7, '#5e412e');
-  top.addColorStop(1, '#3e2a1e');
-  ctx.fillStyle = top;
-  ctx.beginPath();
-  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Turned rings.
-  ctx.strokeStyle = 'rgba(30, 18, 10, 0.28)';
-  ctx.lineWidth = 1;
-  for (const k of [0.35, 0.62, 0.86]) {
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx * k, ry * k, 0, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  // Slip smudges that ride round with the pot, so you can see it spin.
-  for (let i = 0; i < 7; i++) {
-    const a = 2 * Math.PI * (i / 7 + 0.13 * Math.sin(i * 2.7) - rotation);
-    const rr = WHEEL_R * (0.72 + 0.16 * Math.sin(i * 1.9));
-    const p = toScreen(l, rr * Math.sin(a), 0, rr * Math.cos(a));
-    ctx.fillStyle = `rgba(214, 170, 130, ${0.16 + 0.08 * Math.cos(i)})`;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, (5 + (i % 3) * 3) * l.scale, (2 + (i % 2)) * l.scale, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Contact shadow under the foot.
-  const sr = footR * 1.35 * l.scale;
-  const sh = ctx.createRadialGradient(cx, cy, 0, cx, cy, sr);
-  sh.addColorStop(0, 'rgba(10, 5, 2, 0.55)');
-  sh.addColorStop(1, 'rgba(10, 5, 2, 0)');
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(1, SIN_T);
-  ctx.translate(-cx, -cy);
-  ctx.fillStyle = sh;
-  ctx.beginPath();
-  ctx.arc(cx, cy, sr, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.restore();
-}
-
-/** A pale line round the lip so the clay reads as having thickness. */
-function drawRim(ctx: CanvasRenderingContext2D, l: StageLayout, s: SampledProfile) {
-  const rTop = s.rs[s.rs.length - 1];
-  const c = toScreen(l, 0, s.height);
-  ctx.strokeStyle = 'rgba(244, 214, 184, 0.55)';
-  ctx.lineWidth = Math.max(1.2, 2.2 * l.scale);
-  ctx.beginPath();
-  ctx.ellipse(c.x, c.y, rTop * l.scale, rTop * SIN_T * l.scale, 0, 0, Math.PI * 2);
-  ctx.stroke();
-}
-
-function drawHandles(
-  ctx: CanvasRenderingContext2D,
-  l: StageLayout,
-  profile: Profile,
-  hover: number | null,
-  drag: Drag | null,
-  big: boolean,
-) {
-  const pts = profile.points;
-  const active = drag?.mode === 'handle' ? drag.index : null;
-
-  // Faint guide through the handles on each side.
-  ctx.save();
-  ctx.setLineDash([4, 5]);
-  ctx.strokeStyle = 'rgba(255, 217, 160, 0.35)';
-  ctx.lineWidth = 1;
-  for (const side of [-1, 1]) {
-    ctx.beginPath();
-    pts.forEach((pt, i) => {
-      const p = toScreen(l, side * pt.r, pt.y);
-      if (i === 0) ctx.moveTo(p.x, p.y);
-      else ctx.lineTo(p.x, p.y);
-    });
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  const base = big ? 10 : 7;
-  pts.forEach((pt, i) => {
-    const isLip = i === pts.length - 1;
-    const lit = i === active || i === hover;
-    for (const side of [-1, 1]) {
-      const p = toScreen(l, side * pt.r, pt.y);
-      const rad = base + (lit ? 2.5 : 0);
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rad, 0, Math.PI * 2);
-      ctx.fillStyle = i === active ? '#e8833a' : lit ? '#ffe2b8' : 'rgba(243, 230, 208, 0.92)';
-      ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#2a1d16';
-      ctx.stroke();
-      if (isLip) {
-        // The lip handle also sets the height: give it an up/down mark.
-        ctx.strokeStyle = i === active ? '#2a1d16' : '#8a4a22';
-        ctx.lineWidth = 1.6;
-        const a = rad * 0.5;
-        ctx.beginPath();
-        ctx.moveTo(p.x - a * 0.7, p.y - a * 0.3);
-        ctx.lineTo(p.x, p.y - a);
-        ctx.lineTo(p.x + a * 0.7, p.y - a * 0.3);
-        ctx.moveTo(p.x - a * 0.7, p.y + a * 0.3);
-        ctx.lineTo(p.x, p.y + a);
-        ctx.lineTo(p.x + a * 0.7, p.y + a * 0.3);
-        ctx.stroke();
-      }
-    }
-  });
 }

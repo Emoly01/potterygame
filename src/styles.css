@@ -110,14 +110,24 @@ canvas:focus-visible {
   list-style: none;
 }
 
-.step-rail li {
+.step-rail button {
   display: flex;
   align-items: center;
   gap: 0.4rem;
   padding: 0.35rem 0.8rem 0.35rem 0.4rem;
+  border: 0;
   border-radius: 999px;
+  background: transparent;
   color: var(--cream-dim);
   font-size: 0.92rem;
+}
+
+.step-rail button:not(:disabled):hover {
+  background: rgba(255, 217, 160, 0.06);
+}
+
+.step-rail button:disabled {
+  cursor: default;
 }
 
 .step-rail .step-num {
@@ -131,7 +141,7 @@ canvas:focus-visible {
   font-weight: 700;
 }
 
-.step-rail li.is-current {
+.step-rail li.is-current button {
   background: rgba(232, 131, 58, 0.16);
   color: var(--candle);
 }
@@ -198,6 +208,7 @@ canvas:focus-visible {
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   cursor: grab;
 }
 
@@ -372,10 +383,200 @@ canvas:focus-visible {
 }
 
 .soon {
-  margin: 0.5rem 0 0;
+  margin: 0.5rem 0;
   text-align: center;
   color: var(--cream-dim);
   font-size: 0.85rem;
+}
+
+/* ---- Glazing ---- */
+
+.history {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  display: flex;
+  gap: 0.4rem;
+}
+
+.pill-btn {
+  padding: 0.55rem 0.95rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 217, 160, 0.18);
+  background: rgba(34, 24, 18, 0.8);
+  color: var(--candle);
+  font-size: 0.92rem;
+  font-weight: 700;
+  backdrop-filter: blur(4px);
+}
+
+.pill-btn:hover:not(:disabled) {
+  background: rgba(69, 49, 31, 0.9);
+}
+
+.pill-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 0.45rem;
+}
+
+.swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.5rem 0.2rem 0.45rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: transparent;
+  font-size: 0.78rem;
+  line-height: 1.15;
+  color: var(--cream-dim);
+}
+
+.swatch:hover {
+  background: rgba(69, 49, 31, 0.5);
+}
+
+.swatch[aria-checked='true'] {
+  border-color: var(--ember);
+  background: rgba(232, 131, 58, 0.12);
+  color: var(--candle);
+}
+
+/* A little pot of raw glaze, seen from above: chalky, a bit lumpy. */
+.swatch-pot {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.22), transparent 42%),
+    radial-gradient(circle at 70% 72%, rgba(0, 0, 0, 0.16), transparent 50%),
+    var(--raw);
+  box-shadow:
+    0 0 0 3px #5a3d2b,
+    0 0 0 4px rgba(0, 0, 0, 0.4),
+    inset 0 2px 5px rgba(0, 0, 0, 0.35);
+}
+
+.tools {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.tool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.5rem 0.2rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 217, 160, 0.1);
+  background: rgba(23, 17, 14, 0.45);
+  font-size: 0.85rem;
+}
+
+.tool svg {
+  width: 1.8rem;
+  height: 1.8rem;
+  stroke: var(--cream);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.tool svg .fill {
+  fill: var(--raw);
+  stroke: none;
+}
+
+.tool[aria-checked='true'] {
+  border-color: var(--ember);
+  background: rgba(232, 131, 58, 0.14);
+  color: var(--candle);
+}
+
+.tool-hint {
+  margin: 0.6rem 0 0;
+  min-height: 3.6em;
+  line-height: 1.4;
+  font-size: 0.88rem;
+  color: var(--cream-dim);
+}
+
+.tool-options {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.size {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  min-height: 3.6rem;
+  padding: 0.5rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 217, 160, 0.1);
+  background: rgba(23, 17, 14, 0.45);
+  font-size: 0.82rem;
+}
+
+.size-bar {
+  width: 80%;
+  border-radius: 3px;
+}
+
+.size[aria-checked='true'],
+.stamp[aria-checked='true'] {
+  border-color: var(--ember);
+  background: rgba(232, 131, 58, 0.14);
+}
+
+.stamps {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+
+.stamp {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0.2rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 217, 160, 0.1);
+  background: rgba(23, 17, 14, 0.45);
+}
+
+.foot-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.foot-row .primary {
+  flex: 1;
+}
+
+.secondary {
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 217, 160, 0.2);
+  background: transparent;
+  color: var(--candle);
+  font-weight: 700;
+}
+
+.secondary:hover {
+  background: rgba(69, 49, 31, 0.5);
 }
 
 /* ---- Tablet portrait and phones: panel goes under the wheel ---- */

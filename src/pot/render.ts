@@ -1,5 +1,5 @@
 import type { PotGeometry } from './geometry';
-import { CLAY_INNER, type SurfaceTexture } from './texture';
+import type { SurfaceTexture } from './texture';
 
 export interface ComposeOptions {
   /** Turns, added to u. */
@@ -23,13 +23,17 @@ const SPEC_B = 205;
 export function composePot(
   geo: PotGeometry,
   tex: SurfaceTexture,
+  innerTex: SurfaceTexture,
   out: ImageData,
   opts: ComposeOptions,
 ): void {
   const { kind, u, v, shade, spec } = geo;
-  const texPx = tex.getPixels().data;
+  const texPx = tex.pixels.data;
   const tw = tex.width;
   const th = tex.height;
+  const inPx = innerTex.pixels.data;
+  const iw = innerTex.width;
+  const ih = innerTex.height;
   const d = out.data;
   const rot = opts.rotation - Math.floor(opts.rotation);
   const specK = 0.12 + 0.75 * opts.gloss;
@@ -42,23 +46,25 @@ export function composePot(
       d[o + 3] = 0;
       continue;
     }
-    let r: number, g: number, b: number;
+    // Outside wall samples the surface; inside wall and floor sample the inside.
+    let uu = u[i] + rot;
+    uu -= Math.floor(uu);
+    let ti: number;
+    let px: Uint8ClampedArray;
     if (k === 1) {
-      let uu = u[i] + rot;
-      uu -= Math.floor(uu);
       const tx = Math.min(tw - 1, (uu * tw) | 0);
       const ty = Math.min(th - 1, Math.max(0, ((1 - v[i]) * th) | 0));
-      const ti = (ty * tw + tx) * 4;
-      r = texPx[ti];
-      g = texPx[ti + 1];
-      b = texPx[ti + 2];
+      ti = (ty * tw + tx) * 4;
+      px = texPx;
     } else {
-      // Inside wall and floor: bare clay for now. M2 dips can glaze the inside too
-      // by sampling the texture here with the same (u, v).
-      r = CLAY_INNER.r;
-      g = CLAY_INNER.g;
-      b = CLAY_INNER.b;
+      const tx = Math.min(iw - 1, (uu * iw) | 0);
+      const ty = Math.min(ih - 1, Math.max(0, ((1 - v[i]) * ih) | 0));
+      ti = (ty * iw + tx) * 4;
+      px = inPx;
     }
+    const r = px[ti];
+    const g = px[ti + 1];
+    const b = px[ti + 2];
     const sh = shade[i];
     const sp = spec[i] * specK;
     d[o] = r * sh * TINT_R + sp * SPEC_R;
