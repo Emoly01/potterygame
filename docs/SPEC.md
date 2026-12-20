@@ -83,7 +83,7 @@ Combos not in the table get a blend of the two fired colors with a slight varieg
 
 ## Rendering approach
 
-- **Canvas 2D.** The pot is a surface of revolution drawn front-on.
+- **Canvas 2D.** The pot is a surface of revolution drawn front-on, with the camera tipped down 12° so the lip opens up and bands curve round the body (`TILT` in `src/pot/view.ts`; 0 gives a strictly front-on view, and the texture mapping is the same either way).
 - Store decorations as an **unwrapped texture**: an offscreen canvas where `u` = angle around the pot (0–1) and `v` = height (0–1). Dips and bands are horizontal regions. Stamps are placed at `(u, v)`.
 - To draw the pot, take each screen row `v` and look up the radius `r(v)`. For each pixel `x` in `[-r, r]`, `θ = asin(x / r)`, so `u = (θ / 2π + rotation) mod 1`. Sample the texture there and apply cylinder shading (darker at the edges, a soft highlight). ImageData at around 400×500 is fast enough.
 - Keep two textures per pot, **raw** and **fired**, and render whichever applies to the current step.
