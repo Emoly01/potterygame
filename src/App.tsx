@@ -9,21 +9,34 @@ import { FireStep } from './screens/FireStep';
 import { GlazePanel } from './screens/GlazePanel';
 import { RevealPanel, type RevealOutcome } from './screens/RevealPanel';
 import { ThrowPanel } from './screens/ThrowPanel';
+import { shelveTextures } from './shelf/library';
+import { ShelfScreen } from './shelf/ShelfScreen';
+import { loadShelf, saveShelf, type SaveResult } from './shelf/storage';
 import { initialPotState, potReducer, type Step } from './state/potReducer';
 
-/** Which steps the rail lets you jump to, from each step. Fired pots can't go back. */
+/**
+ * Which steps the rail lets you jump to, from each step. Fired pots can't go back,
+ * and the kiln and an undecided reveal can't be left. The shelf keeps the pot in
+ * progress on the wheel.
+ */
 const RAIL: Record<Step, Step[]> = {
-  throw: ['throw', 'glaze'],
-  glaze: ['throw', 'glaze'],
+  throw: ['throw', 'glaze', 'shelf'],
+  glaze: ['throw', 'glaze', 'shelf'],
   fire: ['fire'],
   reveal: ['reveal'],
-  shelf: ['shelf'],
+  shelf: ['throw', 'glaze', 'shelf'],
+};
+
+const SAVE_PROBLEMS: Record<Exclude<SaveResult, 'ok'>, string> = {
+  full: 'Your browser’s storage is full, so the shelf couldn’t be saved. Your pots are safe until you close this tab.',
+  unavailable: 'This browser won’t let the shelf be saved (private browsing?). Your pots last until you close this tab.',
 };
 
 type Snapshot = NonNullable<ReturnType<PotStageHandle['snapshot']>>;
 
 export default function App() {
-  const [state, dispatch] = useReducer(potReducer, undefined, initialPotState);
+  const [state, dispatch] = useReducer(potReducer, undefined, () => initialPotState(loadShelf()));
+  const [saveProblem, setSaveProblem] = useState<string | null>(null);
   // The pot's decorated surface. ?testpattern swaps bare clay for a debug grid.
   const [surface] = useState(
     () => new GlazeSurface({ testPattern: new URLSearchParams(location.search).has('testpattern') }),
@@ -40,6 +53,14 @@ export default function App() {
   useEffect(() => {
     surface.setDecorations(history.present);
   }, [history.present, surface]);
+
+  // Save the shelf whenever it changes (not on the first render: that's what we just loaded).
+  const loadedShelf = useRef(state.shelf);
+  useEffect(() => {
+    if (state.shelf === loadedShelf.current) return;
+    const r = saveShelf(state.shelf);
+    setSaveProblem(r === 'ok' ? null : SAVE_PROBLEMS[r]);
+  }, [state.shelf]);
 
   // Ctrl/Cmd+Z to undo, Ctrl/Cmd+Shift+Z or Ctrl+Y to redo, while glazing.
   useEffect(() => {
@@ -74,11 +95,17 @@ export default function App() {
     setOutcome('smashed');
   }, []);
 
-  const nextPot = () => {
+  const nextPot = (then: 'throw' | 'shelf' = 'throw') => {
     setFiring(null);
     setShards(null);
     setOutcome('deciding');
-    dispatch({ type: 'newPot' });
+    dispatch({ type: 'newPot', then });
+  };
+
+  const shelve = () => {
+    if (state.fired && firing) shelveTextures(state.fired.id, firing.textures);
+    dispatch({ type: 'shelve' });
+    setOutcome('shelved');
   };
 
   const stageMode = step === 'throw' ? 'throw' : step === 'glaze' ? 'glaze' : 'view';
@@ -96,6 +123,15 @@ export default function App() {
       <main className="screen">
         {step === 'fire' ? (
           <FireStep state={state} surface={surface} onFired={onFired} />
+        ) : step === 'shelf' ? (
+          <ShelfScreen
+            shelf={state.shelf}
+            surface={surface}
+            dispatch={dispatch}
+            saveProblem={saveProblem}
+            backLabel={state.returnTo === 'glaze' ? '← Back to glazing' : '← Back to the wheel'}
+            onBackToWheel={() => dispatch({ type: 'goTo', step: state.returnTo })}
+          />
         ) : (
           <>
             <section className={`stage-wrap ${outcome === 'smashing' ? 'is-shaking' : ''}`} aria-label="Wheel">
@@ -146,12 +182,11 @@ export default function App() {
                 pot={state.fired}
                 open={doorsOpen}
                 outcome={outcome}
-                onShelve={() => {
-                  dispatch({ type: 'shelve' });
-                  setOutcome('shelved');
-                }}
+                saveProblem={saveProblem}
+                onShelve={shelve}
                 onSmash={smash}
-                onNext={nextPot}
+                onNext={() => nextPot('throw')}
+                onShelf={() => nextPot('shelf')}
               />
             )}
           </>

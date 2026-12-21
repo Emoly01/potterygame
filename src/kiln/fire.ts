@@ -46,6 +46,12 @@ export interface FiredBuffers {
   stats: FireStats;
 }
 
+/**
+ * Bump whenever a change here would fire an old recipe differently: the shelf's
+ * cached thumbnails are keyed on it, so they get re-fired rather than going stale.
+ */
+export const FIRE_VERSION = 1;
+
 const ROWS_PER_YIELD = 24;
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const smooth = (e0: number, e1: number, x: number) => {

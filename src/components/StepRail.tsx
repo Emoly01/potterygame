@@ -1,14 +1,22 @@
 import type { Step } from '../state/potReducer';
 
-const STEPS: { id: Step; label: string; milestone: string }[] = [
-  { id: 'throw', label: 'Throw', milestone: 'M1' },
-  { id: 'glaze', label: 'Glaze', milestone: 'M2' },
-  { id: 'fire', label: 'Fire', milestone: 'M3' },
-  { id: 'reveal', label: 'Reveal', milestone: 'M3' },
-  { id: 'shelf', label: 'Shelf', milestone: 'M4' },
+const STEPS: { id: Step; label: string }[] = [
+  { id: 'throw', label: 'Throw' },
+  { id: 'glaze', label: 'Glaze' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'reveal', label: 'Reveal' },
+  { id: 'shelf', label: 'Shelf' },
 ];
 
-/** Throw → Glaze → Fire → Reveal → Shelf. Built steps can be clicked; the rest are locked. */
+/** Why a step can't be reached from here (the rail shows it on hover). */
+function lockedReason(step: Step, current: Step): string {
+  if (current === 'fire') return 'The kiln is firing';
+  if (current === 'reveal') return 'Shelve or smash this pot first';
+  if (step === 'fire') return 'Fire it from the Glaze step';
+  return 'Comes after the kiln';
+}
+
+/** Throw → Glaze → Fire → Reveal → Shelf. Reachable steps can be clicked. */
 export function StepRail({ current, available, onGo }: { current: Step; available: Step[]; onGo(step: Step): void }) {
   return (
     <nav className="step-rail" aria-label="Steps">
@@ -21,8 +29,9 @@ export function StepRail({ current, available, onGo }: { current: Step; availabl
               <button
                 type="button"
                 disabled={!open}
+                aria-label={s.label}
                 aria-current={s.id === current ? 'step' : undefined}
-                title={open ? s.label : `${s.label}: not built yet (${s.milestone})`}
+                title={open ? s.label : `${s.label}: ${lockedReason(s.id, current)}`}
                 onClick={() => onGo(s.id)}
               >
                 <span className="step-num">{i + 1}</span>

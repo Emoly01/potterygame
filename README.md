@@ -2,12 +2,12 @@
 
 A cozy browser pottery game: throw, glaze, fire, reveal, shelve. See [docs/SPEC.md](docs/SPEC.md).
 
-**Status: Milestone 3 (firing & reveal).** Throw, Glaze, Fire and Reveal work; the Shelf (M4) is next.
+**Status: Milestone 4 (shelf). The v1 loop is complete:** throw, glaze, fire, reveal, and keep (or smash) what comes out.
 
 ```bash
 npm install
 npm run dev      # http://localhost:5173
-npm test         # profile, layers, history and kiln tests
+npm test         # profile, layers, history, kiln and shelf tests
 npm run build    # typecheck + production build (Vercel picks this up as a Vite app)
 ```
 
@@ -34,10 +34,24 @@ npm run build    # typecheck + production build (Vercel picks this up as a Vite 
 - `src/kiln/names.ts`, `src/kiln/crow.ts`: pot names and the crow's lines
 - `src/kiln/result.ts`, `src/kiln/kiln.ts`: what came out, and running a firing
 - `src/screens/FireStep.tsx`, `src/screens/RevealPanel.tsx`: the kiln and the reveal
-- `src/state/potReducer.ts`: app state, with decoration history (undo, redo, undoable clear)
+- `src/shelf/storage.ts`: the shelf in localStorage (recipes only, validated on load)
+- `src/shelf/library.ts`: fired looks for shelved pots: an IndexedDB thumbnail cache, re-firing from the recipe when it's missing
+- `src/shelf/thumbs.ts`: shrinking a fired texture for the shelf
+- `src/shelf/miniPot.ts`, `src/shelf/ShelfPot.tsx`: one small pot on a plank
+- `src/shelf/ShelfScreen.tsx`, `src/shelf/ShelfDetail.tsx`: the shelf room, and one pot up close (rename, favorite, smash)
+- `src/state/potReducer.ts`: app state, with decoration history (undo, redo, undoable clear) and the shelf
 
 ## Test switches
 
 - `?seed=42`: fire with a fixed seed
 - `?kiln=crackle,drips,speckle,pinholes,rare,crow:glow` (or `crow:whispering`, `crow:cold`): force kiln events
 - `?testpattern`: throw on a debug grid
+
+## How the shelf is saved
+
+A fired texture is about 8 MB and takes a second or two to bake, so the shelf doesn't store pictures.
+localStorage (`kiln-and-crow/shelf`) holds each pot's recipe: shape, decorations and the kiln result,
+including the exact roll. Firing is deterministic, so that's enough to bake the same pot again.
+Quarter-size thumbnails are cached in IndexedDB; if they're lost, the shelf re-fires those pots in the
+background. Opening a pot re-fires it at full size. If you change how firing looks, bump `FIRE_VERSION`
+in `src/kiln/fire.ts` so old thumbnails get re-baked.

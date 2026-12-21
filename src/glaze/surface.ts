@@ -2,11 +2,11 @@ import { makeRng } from '../lib/random';
 import { CLAY_INNER, SurfaceTexture, TEX_H, TEX_W, fillBareClay, paintTestPattern } from '../pot/texture';
 import type { Decoration } from './decorations';
 import { GLAZES } from './glazes';
-import { LayerMap, decorationRows, replayRows } from './layers';
+import { LayerMap, decorationRows, replayRows, type MaskProvider } from './layers';
 import { stampMask } from './stamps';
 
-const INNER_W = 512;
-const INNER_H = 256;
+export const INNER_W = 512;
+export const INNER_H = 256;
 
 // Raw glaze colours by code (index 0 unused = bare clay).
 const RAW_R = new Float32Array([0, ...GLAZES.map((g) => g.raw.r)]);
@@ -44,13 +44,7 @@ export class GlazeSurface {
     } else {
       fillBareClay(this.base, TEX_W, TEX_H);
     }
-    this.innerBase = new Uint8ClampedArray(INNER_W * INNER_H * 4);
-    for (let i = 0; i < INNER_W * INNER_H; i++) {
-      this.innerBase[i * 4] = CLAY_INNER.r;
-      this.innerBase[i * 4 + 1] = CLAY_INNER.g;
-      this.innerBase[i * 4 + 2] = CLAY_INNER.b;
-      this.innerBase[i * 4 + 3] = 255;
-    }
+    this.innerBase = makeInnerClay();
     // Grain is made at half resolution and read once per 2×2 texels (much faster to build).
     this.grain = makeGrain(TEX_W / 2, TEX_H / 2, 11);
     this.innerGrain = makeGrain(INNER_W / 2, INNER_H / 2, 12);
@@ -118,6 +112,44 @@ export class GlazeSurface {
     replayRows(this.innerLayers, dips, 0, INNER_H - 1, stampMask);
     colourRows(this.innerLayers, this.inner, this.innerBase, this.innerGrain, 0, INNER_H - 1);
   }
+}
+
+function makeInnerClay(): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(INNER_W * INNER_H * 4);
+  for (let i = 0; i < INNER_W * INNER_H; i++) {
+    out[i * 4] = CLAY_INNER.r;
+    out[i * 4 + 1] = CLAY_INNER.g;
+    out[i * 4 + 2] = CLAY_INNER.b;
+    out[i * 4 + 3] = 255;
+  }
+  return out;
+}
+
+let sharedClay: { base: Uint8ClampedArray; innerBase: Uint8ClampedArray } | null = null;
+
+/**
+ * Bare clay, outside and in, exactly as every GlazeSurface starts (it is seeded).
+ * Shared and read-only: re-firing a shelved pot uses these instead of a whole surface.
+ */
+export function bareClay(): { base: Uint8ClampedArray; innerBase: Uint8ClampedArray } {
+  if (!sharedClay) {
+    const base = new Uint8ClampedArray(TEX_W * TEX_H * 4);
+    fillBareClay(base, TEX_W, TEX_H);
+    sharedClay = { base, innerBase: makeInnerClay() };
+  }
+  return sharedClay;
+}
+
+/** The layer maps for a decoration list, built from scratch (outside, and inside: dips only). */
+export function layersFor(
+  decorations: readonly Decoration[],
+  masks: MaskProvider = stampMask,
+): { layers: LayerMap; innerLayers: LayerMap } {
+  const layers = new LayerMap(TEX_W, TEX_H);
+  replayRows(layers, decorations, 0, TEX_H - 1, masks);
+  const innerLayers = new LayerMap(INNER_W, INNER_H);
+  replayRows(innerLayers, decorations.filter((d) => d.kind === 'dip'), 0, INNER_H - 1, masks);
+  return { layers, innerLayers };
 }
 
 /**

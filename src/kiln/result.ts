@@ -22,6 +22,11 @@ export interface KilnResult {
   verdict: string;
   /** Rarity badges earned: 'crow', a rare glaze's name, or a rare combo id. */
   badges: string[];
+  /**
+   * The dice exactly as they fell. `rare` above only lists what shows; a rare glaze
+   * hidden under another one still changes that one's colour, so re-firing needs this.
+   */
+  roll: KilnRoll;
 }
 
 export function summariseFiring(
@@ -52,7 +57,23 @@ export function summariseFiring(
     ...rare.map((id) => getGlaze(id).rare!.name),
     ...d.combos.filter((c) => c.rare).map((c) => c.id),
   ];
-  return { seed, events, curse: roll.curse, rare, dominant: d.dominant, combos, name, verdict, badges };
+  return {
+    seed,
+    events,
+    curse: roll.curse,
+    rare,
+    dominant: d.dominant,
+    combos,
+    name,
+    verdict,
+    badges,
+    roll: { events: { ...roll.events }, curse: roll.curse, rare: [...roll.rare] },
+  };
+}
+
+/** The roll behind a stored result, for firing the pot again exactly. */
+export function rollFromResult(r: Pick<KilnResult, 'roll'>): KilnRoll {
+  return { events: { ...r.roll.events }, curse: r.roll.curse, rare: [...r.roll.rare] };
 }
 
 export function comboName(id: string): string {

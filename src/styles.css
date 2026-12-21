@@ -356,7 +356,8 @@ canvas:focus-visible {
   font-size: 0.9rem;
 }
 
-.segmented button[aria-pressed='true'] {
+.segmented button[aria-pressed='true'],
+.segmented button[aria-checked='true'] {
   background: var(--bark-2);
   color: var(--candle);
 }
@@ -961,6 +962,256 @@ canvas:focus-visible {
   .kiln-light, .embers span { display: none; }
 }
 
+/* ---- Shelf ---- */
+
+.shelf-room {
+  grid-column: 1 / -1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.2rem 1.4rem 2rem;
+  border-radius: 28px;
+  background:
+    radial-gradient(ellipse 40% 30% at 12% 8%, rgba(255, 200, 120, 0.16), transparent 70%),
+    radial-gradient(ellipse 35% 28% at 92% 30%, rgba(255, 170, 90, 0.1), transparent 70%),
+    linear-gradient(180deg, #2a1d15 0%, #1d140f 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 217, 160, 0.07),
+    inset 0 -80px 140px rgba(0, 0, 0, 0.4);
+}
+
+.shelf-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem 1.2rem;
+}
+
+.shelf-head > div:first-child {
+  margin-right: auto;
+}
+
+.shelf-head h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-weight: 600;
+  font-size: 2rem;
+  color: var(--candle);
+  font-variation-settings: 'SOFT' 100;
+}
+
+.shelf-head p {
+  margin: 0.1rem 0 0;
+}
+
+.shelf-filter {
+  min-width: 15rem;
+}
+
+.shelf-head .secondary {
+  width: auto;
+}
+
+.shelf-grid {
+  --cell-w: 168px;
+  --pot-h: 190px;
+  --plank: 30px;
+  --row-h: calc(var(--pot-h) + var(--plank) + 10px);
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--cell-w), 1fr));
+  grid-auto-rows: var(--row-h);
+  /* Planks all the way down the room (at least three): a cupboard waiting to be
+     filled, not one lonely board. */
+  flex: 1 0 auto;
+  min-height: calc(var(--row-h) * 3);
+  border-radius: 6px;
+  background-image:
+    /* the plank's front edge, catching candlelight */
+    linear-gradient(
+      180deg,
+      transparent calc(100% - var(--plank)),
+      #9a6a43 calc(100% - var(--plank)),
+      #b07d50 calc(100% - var(--plank) + 3px),
+      #7a5133 calc(100% - var(--plank) + 6px),
+      #5b3b25 calc(100% - 7px),
+      #2c1c12 100%
+    ),
+    /* shadow the plank above casts on the wall */
+    linear-gradient(180deg, rgba(0, 0, 0, 0.42), transparent 34px),
+    /* the back of the cupboard */
+    linear-gradient(90deg, rgba(0, 0, 0, 0.25), transparent 8%, transparent 92%, rgba(0, 0, 0, 0.25));
+  background-size:
+    100% var(--row-h),
+    100% var(--row-h),
+    100% 100%;
+}
+
+.shelf-pot {
+  position: relative;
+  display: block;
+  height: var(--row-h);
+  padding: 10px 0 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.shelf-pot:focus-visible {
+  outline: none;
+}
+
+.shelf-pot:focus-visible .shelf-pot-canvas {
+  outline: 2px solid var(--ember-soft);
+  outline-offset: 2px;
+  border-radius: 14px;
+}
+
+.shelf-pot-canvas {
+  display: block;
+  width: 100%;
+  height: var(--pot-h);
+  transition: transform 0.25s ease, filter 0.4s ease, opacity 0.4s ease;
+}
+
+.shelf-pot:hover .shelf-pot-canvas,
+.shelf-pot:focus-visible .shelf-pot-canvas {
+  transform: translateY(-3px);
+}
+
+.shelf-pot.is-cooling .shelf-pot-canvas {
+  opacity: 0.55;
+  animation: cooling 1.6s ease-in-out infinite;
+}
+
+@keyframes cooling {
+  50% { opacity: 0.8; }
+}
+
+/* The crow's work shows from across the room. */
+.shelf-pot.curse-glow .shelf-pot-canvas { filter: drop-shadow(0 0 12px rgba(90, 255, 160, 0.4)); }
+.shelf-pot.curse-whispering .shelf-pot-canvas { filter: drop-shadow(0 0 12px rgba(160, 100, 255, 0.4)); }
+.shelf-pot.curse-cold .shelf-pot-canvas { filter: drop-shadow(0 0 12px rgba(200, 225, 255, 0.35)); }
+
+.shelf-pot .tag {
+  position: absolute;
+  left: 50%;
+  bottom: 5px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: calc(100% - 12px);
+  padding: 0.12rem 0.55rem;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #e7c88d, #b78c52);
+  box-shadow: 0 1px 0 rgba(255, 240, 200, 0.5) inset, 0 2px 4px rgba(0, 0, 0, 0.4);
+  color: #2a1a0e;
+  font-family: var(--display);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.tag-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tag-fav,
+.tag-rare {
+  flex: none;
+  color: #8a3a10;
+}
+
+.shelf-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.shelf-crow .bubble,
+.shelf-empty .bubble {
+  margin-bottom: 1.2rem;
+}
+
+.save-problem {
+  margin: 0 0 0.6rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 12px;
+  background: rgba(194, 80, 30, 0.18);
+  color: var(--candle);
+  font-size: 0.9rem;
+}
+
+/* Shelf: one pot up close */
+
+.stage-note {
+  position: absolute;
+  left: 50%;
+  bottom: 1.2rem;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(23, 17, 14, 0.7);
+  color: var(--cream-dim);
+  font-size: 0.85rem;
+  pointer-events: none;
+  animation: cooling 1.6s ease-in-out infinite;
+}
+
+.kiln-name {
+  margin: 0;
+  color: var(--cream-dim);
+  font-size: 0.88rem;
+  font-style: italic;
+}
+
+.name-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+.name-actions .pill-btn {
+  backdrop-filter: none;
+}
+
+.fav-btn.is-on {
+  border-color: rgba(242, 198, 106, 0.6);
+  color: #f2c66a;
+}
+
+.name-input {
+  width: 100%;
+  margin: 0 0 0.3rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--ember);
+  border-radius: 10px;
+  background: rgba(23, 17, 14, 0.7);
+  color: var(--candle);
+  font-family: var(--display);
+  font-size: 1.6rem;
+  font-weight: 600;
+}
+
+.secondary.smash.is-armed {
+  background: rgba(194, 80, 30, 0.35);
+  border-color: var(--ember);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shelf-pot.is-cooling .shelf-pot-canvas,
+  .stage-note { animation: none; }
+  .shelf-pot-canvas { transition: none; }
+}
+
 /* ---- Tablet portrait and phones: panel goes under the wheel ---- */
 
 @media (max-width: 860px), (max-aspect-ratio: 4/5) {
@@ -1002,5 +1253,28 @@ canvas:focus-visible {
 
   .screen {
     padding: 0.7rem;
+  }
+}
+
+@media (max-width: 860px), (max-aspect-ratio: 4/5) {
+  .shelf-room {
+    grid-row: 1 / -1;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 560px) {
+  .shelf-room {
+    padding: 1rem 0.8rem 1.4rem;
+  }
+
+  .shelf-grid {
+    --cell-w: 132px;
+    --pot-h: 150px;
+  }
+
+  .shelf-filter {
+    min-width: 0;
+    flex: 1;
   }
 }

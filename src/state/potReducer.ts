@@ -14,8 +14,9 @@ export interface History {
 }
 
 /**
- * A pot after the kiln, as plain data. Its seed, shape and decorations are enough
- * to rebuild exactly the same fired pot (M4 stores these on the shelf).
+ * A pot after the kiln, as plain data. Its shape, decorations and kiln result
+ * (seed and roll) are enough to fire exactly the same pot again, which is all the
+ * shelf stores.
  */
 export interface FiredPot {
   id: string;
@@ -25,6 +26,19 @@ export interface FiredPot {
   profile: Profile;
   decorations: Decoration[];
   result: KilnResult;
+}
+
+/** A pot on the shelf: its name can be changed, and it can be a favourite. */
+export interface ShelvedPot extends FiredPot {
+  name: string;
+  favorite: boolean;
+}
+
+export const MAX_NAME_LENGTH = 60;
+
+/** Tidies a typed name; empty means "use the kiln's name". */
+export function cleanName(name: string): string {
+  return name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH).trim();
 }
 
 export interface PotState {
@@ -41,8 +55,10 @@ export interface PotState {
   stamp: StampShape;
   /** The pot that just came out of the kiln (reveal step). */
   fired: FiredPot | null;
-  /** Pots kept so far. In memory for now; M4 adds the shelf room and saving. */
-  shelf: FiredPot[];
+  /** Pots kept so far, newest last. Saved in localStorage (see shelf/storage.ts). */
+  shelf: ShelvedPot[];
+  /** Where Back from the shelf goes: the pot in progress stays on the wheel. */
+  returnTo: 'throw' | 'glaze';
 }
 
 export type PotAction =
@@ -62,11 +78,15 @@ export type PotAction =
   | { type: 'fired'; result: KilnResult; at: string }
   | { type: 'shelve' }
   /** Clear the wheel for the next pot (keeps tool and glaze choices, and the shelf). */
-  | { type: 'newPot' };
+  | { type: 'newPot'; then?: 'throw' | 'shelf' }
+  | { type: 'renamePot'; id: string; name: string }
+  | { type: 'toggleFavorite'; id: string }
+  /** Off the shelf and into pieces. */
+  | { type: 'smashPot'; id: string };
 
 const HISTORY_LIMIT = 100;
 
-export function initialPotState(): PotState {
+export function initialPotState(shelf: ShelvedPot[] = []): PotState {
   return {
     step: 'throw',
     profile: getPreset('vase').profile,
@@ -78,7 +98,8 @@ export function initialPotState(): PotState {
     bandSize: 'M',
     stamp: 'moon',
     fired: null,
-    shelf: [],
+    shelf,
+    returnTo: 'throw',
   };
 }
 
@@ -90,6 +111,12 @@ export function potReducer(state: PotState, action: PotAction): PotState {
   const h = state.decorations;
   switch (action.type) {
     case 'goTo':
+      if (action.step === state.step) return state;
+      if (action.step === 'shelf') {
+        // Visiting the shelf mid-pot keeps the pot; firing and an undecided reveal can't be left.
+        if (state.step !== 'throw' && state.step !== 'glaze') return state;
+        return { ...state, step: 'shelf', returnTo: state.step };
+      }
       return { ...state, step: action.step };
     case 'choosePreset':
       return { ...state, profile: getPreset(action.id).profile, presetId: action.id, shaped: false };
@@ -137,9 +164,21 @@ export function potReducer(state: PotState, action: PotAction): PotState {
           result: action.result,
         },
       };
-    case 'shelve':
-      if (!state.fired || state.shelf.some((p) => p.id === state.fired!.id)) return state;
-      return { ...state, shelf: [...state.shelf, state.fired] };
+    case 'shelve': {
+      const pot = state.fired;
+      if (!pot || state.shelf.some((p) => p.id === pot.id)) return state;
+      return { ...state, shelf: [...state.shelf, { ...pot, name: pot.result.name, favorite: false }] };
+    }
+    case 'renamePot': {
+      const shelf = state.shelf.map((p) =>
+        p.id === action.id ? { ...p, name: cleanName(action.name) || p.result.name } : p,
+      );
+      return { ...state, shelf };
+    }
+    case 'toggleFavorite':
+      return { ...state, shelf: state.shelf.map((p) => (p.id === action.id ? { ...p, favorite: !p.favorite } : p)) };
+    case 'smashPot':
+      return { ...state, shelf: state.shelf.filter((p) => p.id !== action.id) };
     case 'newPot': {
       const fresh = initialPotState();
       return {
@@ -151,6 +190,7 @@ export function potReducer(state: PotState, action: PotAction): PotState {
         bandSize: state.bandSize,
         stamp: state.stamp,
         shelf: state.shelf,
+        step: action.then ?? 'throw',
       };
     }
   }

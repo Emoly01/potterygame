@@ -6,6 +6,8 @@ export interface ComposeOptions {
   rotation: number;
   /** Seconds, for things that pulse and shimmer. */
   time: number;
+  /** Hold glow at its average brightness instead of pulsing (for still pictures). */
+  steady?: boolean;
 }
 
 // Candlelight is warm: tint the lit result toward amber.
@@ -35,6 +37,7 @@ export function composePot(
   const d = out.data;
   const rot = opts.rotation - Math.floor(opts.rotation);
   const time = opts.time;
+  const steady = opts.steady === true;
   const n = kind.length;
 
   for (let i = 0; i < n; i++) {
@@ -77,7 +80,7 @@ export function composePot(
     const glow = t.glow;
     if (glow !== null && (glow[ti] | glow[ti + 1] | glow[ti + 2]) !== 0) {
       // Emissive: not shaded by the candle, it makes its own light. It breathes.
-      const pulse = 0.7 + 0.3 * Math.sin(time * 2.4 + (glow[ti + 3] / 255) * TAU);
+      const pulse = steady ? 0.7 : 0.7 + 0.3 * Math.sin(time * 2.4 + (glow[ti + 3] / 255) * TAU);
       r += glow[ti] * pulse;
       g += glow[ti + 1] * pulse;
       b += glow[ti + 2] * pulse;
