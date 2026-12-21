@@ -19,6 +19,8 @@ npm run build    # typecheck + production build (Vercel picks this up as a Vite 
 - `src/pot/geometry.ts`: per-pixel geometry buffer for a shape (rebuilt only when the shape changes)
 - `src/pot/render.ts`: per-frame pass: rotation → texture lookup → shading, gloss, shimmer, glow
 - `src/pot/view.ts`: camera tilt, stage layout, idle spin
+- `src/pot/rings.ts`: throwing rings: the pedal's speed while you shape sets how deep the ridges are (part of the shape, so they survive glaze and kiln)
+- `src/components/WheelPedal.tsx`: the wheel's foot pedal
 - `src/components/PotStage.tsx`: canvas, wheel, handles, pointer input (mouse, touch and stylus)
 - `src/components/stageDraw.ts`: wheel, rim, handles, dip-line preview, banding brush
 - `src/glaze/glazes.ts`: the glazes as data, raw and fired

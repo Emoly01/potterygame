@@ -1,5 +1,6 @@
 import { GLAZES } from '../glaze/glazes';
 import { PRESETS } from '../pot/presets';
+import { DEFAULT_RINGS, isRings } from '../pot/rings';
 import { cleanName, type ShelvedPot } from '../state/potReducer';
 
 /**
@@ -40,6 +41,8 @@ export function parsePot(x: unknown): ShelvedPot | null {
   return {
     ...pot,
     shaped: x.shaped === true,
+    // Pots shelved before the wheel had a pedal were thrown at a steady speed.
+    rings: isRings(x.rings) ? x.rings : DEFAULT_RINGS,
     name: (typeof x.name === 'string' && cleanName(x.name)) || pot.result.name,
     favorite: x.favorite === true,
   };

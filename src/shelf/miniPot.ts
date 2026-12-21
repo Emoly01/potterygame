@@ -3,6 +3,7 @@ import type { FiredTextures } from '../kiln/kiln';
 import { buildPotGeometry, type PotGeometry } from '../pot/geometry';
 import { sampleProfile, type Profile, type SampledProfile } from '../pot/profile';
 import { composePot } from '../pot/render';
+import { applyRings, type Rings } from '../pot/rings';
 import { SIN_T, type StageLayout } from '../pot/view';
 
 /**
@@ -16,7 +17,10 @@ export class MiniPot {
   private buf: HTMLCanvasElement | null = null;
   private image: ImageData | null = null;
 
-  constructor(private readonly profile: Profile) {
+  constructor(
+    private readonly profile: Profile,
+    private readonly rings: Rings,
+  ) {
     this.sampled = sampleProfile(profile, 1);
   }
 
@@ -35,7 +39,8 @@ export class MiniPot {
   ): void {
     const bufScale = o.scale * Math.min(2, Math.max(1, o.dpr));
     if (!this.geo || Math.abs(this.geo.scale - bufScale) > 0.001) {
-      this.geo = buildPotGeometry(sampleProfile(this.profile, Math.max(0.5, 1.3 / bufScale)), bufScale);
+      const thrown = applyRings(sampleProfile(this.profile, Math.max(0.5, 1.3 / bufScale)), this.rings, bufScale);
+      this.geo = buildPotGeometry(thrown, bufScale);
       this.buf ??= document.createElement('canvas');
       this.buf.width = this.geo.width;
       this.buf.height = this.geo.height;

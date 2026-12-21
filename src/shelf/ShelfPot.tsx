@@ -28,7 +28,7 @@ export function ShelfPot({ pot, scale, signal, onOpen }: Props) {
   const mini = useRef<MiniPot | null>(null);
   // Each pot faces a different way on the shelf.
   const rotation = useRef(hash2(pot.result.seed, pot.id.length, 0x5e1f));
-  if (mini.current === null) mini.current = new MiniPot(pot.profile);
+  if (mini.current === null) mini.current = new MiniPot(pot.profile, pot.rings);
 
   // Only fetch (or re-fire) a pot's look once it scrolls near the view.
   useEffect(() => {

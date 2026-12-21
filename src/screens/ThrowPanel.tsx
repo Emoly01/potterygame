@@ -18,7 +18,8 @@ export function ThrowPanel({ state, dispatch }: { state: PotState; dispatch: Dis
       <header className="panel-head">
         <h2>Throw</h2>
         <p className="hint">
-          Pull the handles to shape the clay. The top one sets the height. Drag the pot itself to turn it.
+          Pull the handles to shape the clay; the top one sets the height. The pedal sets the wheel’s speed:
+          slow leaves deep throwing rings where you pull, fast leaves the wall smooth.
         </p>
       </header>
 

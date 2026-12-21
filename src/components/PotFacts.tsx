@@ -1,6 +1,7 @@
 import { css, getGlaze, type GlazeId } from '../glaze/glazes';
 import { COMBOS } from '../kiln/combos';
 import type { KilnEvent } from '../kiln/events';
+import { throwingOf } from '../pot/rings';
 import type { FiredPot } from '../state/potReducer';
 
 const EVENT_LABELS: Record<KilnEvent, string> = {
@@ -35,6 +36,7 @@ export function PotFacts({ pot }: { pot: FiredPot }) {
   const r = pot.result;
   const glazes = [...new Set(pot.decorations.map((d) => d.glaze))] as GlazeId[];
   const combos = COMBOS.filter((c) => r.combos.includes(c.id));
+  const throwing = throwingOf(pot.rings);
   return (
     <div className="panel-block">
       <h3>What the kiln made</h3>
@@ -66,8 +68,9 @@ export function PotFacts({ pot }: { pot: FiredPot }) {
           </li>
         ))}
       </ul>
-      {(r.events.length > 0 || r.curse) && (
+      {(r.events.length > 0 || r.curse || throwing) && (
         <p className="events">
+          {throwing && <span className="chip">{throwing === 'rippled' ? 'Deep throwing rings' : 'Glass-smooth walls'}</span>}
           {r.events.map((e) => (
             <span key={e} className="chip">
               {EVENT_LABELS[e]}

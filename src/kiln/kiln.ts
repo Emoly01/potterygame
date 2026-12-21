@@ -1,6 +1,7 @@
 import { bareClay, layersFor, type GlazeSurface } from '../glaze/surface';
 import type { LayerMap } from '../glaze/layers';
 import type { PresetId } from '../pot/presets';
+import type { Throwing } from '../pot/rings';
 import { SurfaceTexture } from '../pot/texture';
 import type { Decoration } from '../glaze/decorations';
 import { rollKiln, type KilnRoll } from './events';
@@ -84,6 +85,8 @@ export interface FireOptions {
   seed: number;
   shape: PresetId;
   shaped: boolean;
+  /** Deep rings or glass-smooth walls, for the name. */
+  throwing?: Throwing;
   /** Test switches from ?kiln=…, e.g. "crackle,drips,crow:cold,rare". */
   force?: string;
   signal: AbortSignal;
@@ -104,7 +107,7 @@ export async function firePot(surface: GlazeSurface, opts: FireOptions): Promise
     signal: opts.signal,
     onProgress: opts.onProgress,
   });
-  const result = summariseFiring(opts.seed, roll, outer.stats, opts.shape, opts.shaped);
+  const result = summariseFiring(opts.seed, roll, outer.stats, opts.shape, opts.shaped, opts.throwing ?? null);
   return { result, textures: { outer: toTexture(outer), inner: toTexture(inner) } };
 }
 

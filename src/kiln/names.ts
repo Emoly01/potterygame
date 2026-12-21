@@ -1,3 +1,4 @@
+import type { Throwing } from '../pot/rings';
 import type { PresetId } from '../pot/presets';
 import { pick } from '../lib/random';
 import type { Curse, KilnEvent } from './events';
@@ -25,6 +26,12 @@ export const EVENT_ADJECTIVES: Record<KilnEvent, readonly string[]> = {
 
 /** Used when the shape was reshaped by hand and nothing else happened. */
 export const HANDMADE_ADJECTIVES = ['Wonky', 'Lopsided', 'Hand-Pulled', 'Earnest'];
+
+/** How it was thrown: a slow wheel leaves ridges, a fast one leaves it smooth. */
+export const THROWING_ADJECTIVES = {
+  rippled: ['Rippled', 'Wobbly', 'Ridged', 'Slow-Thrown'],
+  smooth: ['Glass-Smooth', 'Steady-Handed', 'Silken'],
+} as const;
 
 export const BARE = ['Bare', 'Naked', 'Unglazed', 'Honest'];
 
@@ -72,6 +79,8 @@ export interface NameParts {
   glazeWord: string | null;
   events: KilnEvent[];
   curse: Curse | null;
+  /** Deep rings or glass-smooth walls, if the pot leans one way. */
+  throwing?: Throwing;
 }
 
 export function makePotName(parts: NameParts, rng: () => number): string {
@@ -83,6 +92,7 @@ export function makePotName(parts: NameParts, rng: () => number): string {
   }
   let adj = '';
   if (parts.events.length) adj = pick(rng, EVENT_ADJECTIVES[pick(rng, parts.events)]);
+  else if (parts.throwing && rng() < 0.6) adj = pick(rng, THROWING_ADJECTIVES[parts.throwing]);
   else if (parts.shaped && rng() < 0.35) adj = pick(rng, HANDMADE_ADJECTIVES);
   const ending = rng() < 0.75 ? pick(rng, ENDINGS) : '';
   return `${adj ? adj + ' ' : ''}${glaze} ${shape}${ending}`;

@@ -76,6 +76,7 @@ export function ShelfDetail({ pot, surface, dispatch, onBack, onSmashed }: Props
         <PotStage
           ref={stage}
           profile={pot.profile}
+          rings={pot.rings}
           surface={surface}
           fired={tex}
           mode="view"

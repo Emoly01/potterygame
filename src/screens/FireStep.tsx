@@ -8,6 +8,7 @@ import { makeRng, mixSeed, newSeed, pick } from '../lib/random';
 import { getPreset } from '../pot/presets';
 import { sampleProfile, type Profile } from '../pot/profile';
 import type { PotState } from '../state/potReducer';
+import { throwingOf } from '../pot/rings';
 
 const PEAK_C = 1260;
 
@@ -55,6 +56,7 @@ export function FireStep({
       seed,
       shape: state.presetId,
       shaped: state.shaped,
+      throwing: throwingOf(state.rings),
       force: params.get('kiln') ?? '',
       signal: ctrl.signal,
       onProgress: setBaked,

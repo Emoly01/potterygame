@@ -2,7 +2,8 @@ import type { BandSize, Decoration, StampShape, Tool } from '../glaze/decoration
 import type { GlazeId } from '../glaze/glazes';
 import type { KilnResult } from '../kiln/result';
 import { getPreset, type PresetId } from '../pot/presets';
-import { setHeight, setPointRadius, type Profile } from '../pot/profile';
+import { profileHeight, setHeight, setPointRadius, type Profile } from '../pot/profile';
+import { DEFAULT_RINGS, DEFAULT_SPEED, STOPPED, throwRings, type Rings } from '../pot/rings';
 
 export type Step = 'throw' | 'glaze' | 'fire' | 'reveal' | 'shelf';
 
@@ -24,6 +25,8 @@ export interface FiredPot {
   presetId: PresetId;
   shaped: boolean;
   profile: Profile;
+  /** How it was thrown: ridge depth up the pot (see pot/rings.ts). */
+  rings: Rings;
   decorations: Decoration[];
   result: KilnResult;
 }
@@ -48,6 +51,10 @@ export interface PotState {
   presetId: PresetId;
   /** True once the shape has been pulled away from its preset. */
   shaped: boolean;
+  /** Throwing rings, set by how fast the wheel turned while each part was shaped. */
+  rings: Rings;
+  /** The pedal, 0 (stopped) to 1 (flying). */
+  wheelSpeed: number;
   decorations: History;
   tool: Tool;
   glaze: GlazeId;
@@ -66,6 +73,7 @@ export type PotAction =
   | { type: 'choosePreset'; id: PresetId }
   /** Drag a handle: new radius, and for the lip handle optionally a new height. */
   | { type: 'moveHandle'; index: number; r: number; height?: number }
+  | { type: 'setWheelSpeed'; speed: number }
   | { type: 'decorate'; decoration: Decoration }
   | { type: 'undo' }
   | { type: 'redo' }
@@ -92,6 +100,8 @@ export function initialPotState(shelf: ShelvedPot[] = []): PotState {
     profile: getPreset('vase').profile,
     presetId: 'vase',
     shaped: false,
+    rings: DEFAULT_RINGS,
+    wheelSpeed: DEFAULT_SPEED,
     decorations: { past: [], present: [], future: [] },
     tool: 'dip',
     glaze: 'ashBlue',
@@ -119,11 +129,23 @@ export function potReducer(state: PotState, action: PotAction): PotState {
       }
       return { ...state, step: action.step };
     case 'choosePreset':
-      return { ...state, profile: getPreset(action.id).profile, presetId: action.id, shaped: false };
+      return { ...state, profile: getPreset(action.id).profile, presetId: action.id, shaped: false, rings: DEFAULT_RINGS };
+    case 'setWheelSpeed':
+      return { ...state, wheelSpeed: Math.min(1, Math.max(0, action.speed)) };
     case 'moveHandle': {
-      let profile = setPointRadius(state.profile, action.index, action.r);
+      // Clay only moves on a turning wheel.
+      if (state.wheelSpeed < STOPPED) return state;
+      const before = state.profile;
+      let profile = setPointRadius(before, action.index, action.r);
       if (action.height !== undefined) profile = setHeight(profile, action.height);
-      return { ...state, profile, shaped: true };
+      const old = before.points[action.index];
+      const now = profile.points[action.index];
+      const moved = Math.abs(now.r - old.r) + Math.abs(profileHeight(profile) - profileHeight(before));
+      if (moved === 0) return state;
+      // The clay you just pulled takes on this speed's rings.
+      const v = old.y / profileHeight(before);
+      const rings = throwRings(state.rings, v, state.wheelSpeed, moved / 40);
+      return { ...state, profile, rings, shaped: true };
     }
     case 'decorate':
       return { ...state, decorations: commit(h, [...h.present, action.decoration]) };
@@ -160,6 +182,7 @@ export function potReducer(state: PotState, action: PotAction): PotState {
           presetId: state.presetId,
           shaped: state.shaped,
           profile: state.profile,
+          rings: state.rings,
           decorations: h.present,
           result: action.result,
         },
@@ -189,6 +212,7 @@ export function potReducer(state: PotState, action: PotAction): PotState {
         glaze: state.glaze,
         bandSize: state.bandSize,
         stamp: state.stamp,
+        wheelSpeed: state.wheelSpeed,
         shelf: state.shelf,
         step: action.then ?? 'throw',
       };

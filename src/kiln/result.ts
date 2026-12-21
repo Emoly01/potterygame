@@ -1,6 +1,7 @@
 import { getGlaze, glazeCode, type GlazeId } from '../glaze/glazes';
 import { makeRng, mixSeed } from '../lib/random';
 import type { PresetId } from '../pot/presets';
+import type { Throwing } from '../pot/rings';
 import { COMBOS } from './combos';
 import { crowVerdict } from './crow';
 import { KILN_EVENTS, type Curse, type KilnEvent, type KilnRoll } from './events';
@@ -35,6 +36,7 @@ export function summariseFiring(
   stats: FireStats,
   shape: PresetId,
   shaped: boolean,
+  throwing: Throwing = null,
 ): KilnResult {
   const rng = makeRng(mixSeed(seed, 0x6e616d65));
   const d = describeFiring(stats);
@@ -46,7 +48,7 @@ export function summariseFiring(
     return g.rare && rare.includes(id) ? g.rare.short : g.fired.short;
   };
   const glazeWord = d.namingCombo ? d.namingCombo.name : d.dominant ? firedName(d.dominant) : null;
-  const name = makePotName({ shape, shaped, glazeWord, events, curse: roll.curse }, rng);
+  const name = makePotName({ shape, shaped, glazeWord, events, curse: roll.curse, throwing }, rng);
   const combos = d.combos.map((c) => c.id);
   const verdict = crowVerdict(
     { curse: roll.curse, oxblood: rare.includes('chalkPink'), combos, events, dominant: d.dominant },

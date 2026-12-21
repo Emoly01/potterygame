@@ -6,6 +6,7 @@ import { rollKiln } from '../kiln/events';
 import { fireLayersSync } from '../kiln/fire';
 import { rollFromResult, summariseFiring } from '../kiln/result';
 import { getPreset } from '../pot/presets';
+import { DEFAULT_RINGS } from '../pot/rings';
 import { fillBareClay } from '../pot/texture';
 import { initialPotState, potReducer, type PotAction, type PotState, type ShelvedPot } from '../state/potReducer';
 import { SHELF_KEY, loadShelf, saveShelf } from './storage';
@@ -75,6 +76,7 @@ describe('re-firing a stored pot', () => {
       presetId: 'jar',
       shaped: false,
       profile: getPreset('jar').profile,
+      rings: DEFAULT_RINGS,
       decorations: dips,
       result,
       name: result.name,

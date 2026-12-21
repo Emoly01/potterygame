@@ -962,6 +962,109 @@ canvas:focus-visible {
   .kiln-light, .embers span { display: none; }
 }
 
+/* ---- The wheel's foot pedal (Throw step) ---- */
+
+.pedal {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.15rem 0.7rem;
+  width: min(17rem, calc(100% - 8.5rem));
+  padding: 0.55rem 0.9rem 0.6rem;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 217, 160, 0.16);
+  background: rgba(23, 17, 14, 0.78);
+  backdrop-filter: blur(4px);
+}
+
+.pedal-label {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.pedal-title {
+  color: var(--cream-dim);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pedal-word {
+  color: var(--candle);
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.pedal-effect {
+  grid-column: 2;
+  color: var(--cream-dim);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.pedal input[type='range'] {
+  grid-row: 1;
+  grid-column: 2;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.pedal input[type='range']::-webkit-slider-runnable-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ember) var(--fill), rgba(255, 217, 160, 0.15) var(--fill));
+}
+
+.pedal input[type='range']::-moz-range-track {
+  height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ember) var(--fill), rgba(255, 217, 160, 0.15) var(--fill));
+}
+
+.pedal input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -10px;
+  border-radius: 9px;
+  border: 2px solid var(--soot);
+  background: linear-gradient(180deg, var(--candle), var(--ember-soft));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.pedal input[type='range']::-moz-range-thumb {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 2px solid var(--soot);
+  background: linear-gradient(180deg, var(--candle), var(--ember-soft));
+}
+
+.pedal input[type='range']:focus-visible {
+  outline: 2px solid var(--ember-soft);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.stage-note.is-stuck {
+  bottom: auto;
+  top: 1rem;
+  color: var(--candle);
+  animation: none;
+}
+
 /* ---- Shelf ---- */
 
 .shelf-room {

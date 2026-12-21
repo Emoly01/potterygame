@@ -18,6 +18,7 @@ import { buildPotGeometry, type PotGeometry } from '../pot/geometry';
 import { radiusAt, sampleProfile, type Profile, type SampledProfile } from '../pot/profile';
 import type { FiredTextures } from '../kiln/kiln';
 import { composePot } from '../pot/render';
+import { STOPPED, applyRings, wheelTurnsPerSecond, type Rings } from '../pot/rings';
 import { COS_T, IDLE_SPIN, computeLayout, toScreen, type StageLayout } from '../pot/view';
 import { drawBrush, drawDipPreview, drawHandles, drawRim, drawWheel } from './stageDraw';
 
@@ -30,6 +31,12 @@ export interface PotStageHandle {
 
 interface Props {
   profile: Profile;
+  /** Throwing rings (ridges up the wall). */
+  rings: Rings;
+  /** The pedal, 0–1: how fast the wheel turns while throwing. */
+  wheelSpeed?: number;
+  /** You grabbed the clay on a stopped wheel. */
+  onStuck?(): void;
   surface: GlazeSurface;
   /** Fired textures to show instead of the raw surface (after the kiln). */
   fired?: FiredTextures | null;
@@ -133,7 +140,8 @@ export function PotStage(props: Props) {
     const potCanvas = document.createElement('canvas');
     potCanvasRef.current = potCanvas;
     const potCtx = potCanvas.getContext('2d')!;
-    let geoKey: { profile: Profile; scale: number } | null = null;
+    let geoKey: { profile: Profile; rings: Rings; scale: number } | null = null;
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
     let image: ImageData | null = null;
     let cssW = 0;
     let cssH = 0;
@@ -164,7 +172,11 @@ export function PotStage(props: Props) {
       // Spin: a rotate drag sets the angle directly; otherwise ease toward the wheel's
       // speed: idle, fast while banding, stopped while you line up a dip.
       if (d?.mode !== 'rotate') {
-        const target = d?.mode === 'band' ? BAND_SPIN : d?.mode === 'dip' ? 0 : IDLE_SPIN;
+        // On the Throw step the pedal sets the speed (gently capped if you've asked
+        // for less motion: the clay still feels the real speed).
+        const pedal = Math.min(calm.matches ? 0.25 : Infinity, wheelTurnsPerSecond(p.wheelSpeed ?? 0));
+        const idle = p.mode === 'throw' ? -pedal : IDLE_SPIN;
+        const target = d?.mode === 'band' ? BAND_SPIN : d?.mode === 'dip' ? 0 : idle;
         const rate = d?.mode === 'band' ? 5 : d?.mode === 'dip' ? 6 : 2.2;
         st.vel += (target - st.vel) * (1 - Math.exp(-dt * rate));
         st.rotation += st.vel * dt;
@@ -195,10 +207,11 @@ export function PotStage(props: Props) {
       const fullScale = Math.min(MAX_BUFFER_SCALE, l.scale * Math.max(1.5, Math.min(dpr, 2)));
       const scale = d?.mode === 'handle' ? Math.max(1, fullScale * DRAG_RES) : fullScale;
       let geo = geoRef.current;
-      if (!geo || geoKey?.profile !== p.profile || Math.abs(geoKey.scale - scale) > 0.01) {
-        geo = buildPotGeometry(sampleProfile(p.profile, Math.max(0.5, 1.3 / scale)), scale);
+      if (!geo || geoKey?.profile !== p.profile || geoKey.rings !== p.rings || Math.abs(geoKey.scale - scale) > 0.01) {
+        const thrown = applyRings(sampleProfile(p.profile, Math.max(0.5, 1.3 / scale)), p.rings, scale);
+        geo = buildPotGeometry(thrown, scale);
         geoRef.current = geo;
-        geoKey = { profile: p.profile, scale };
+        geoKey = { profile: p.profile, rings: p.rings, scale };
         potCanvas.width = geo.width;
         potCanvas.height = geo.height;
         image = potCtx.createImageData(geo.width, geo.height);
@@ -324,8 +337,10 @@ export function PotStage(props: Props) {
 
     if (p.mode === 'throw') {
       const index = hitHandle(x, y, touch);
-      if (index !== null) drag.current = { mode: 'handle', pointerId: e.pointerId, index };
-      else startRotate(e.pointerId, x, y, e.timeStamp);
+      if (index !== null) {
+        drag.current = { mode: 'handle', pointerId: e.pointerId, index };
+        if ((p.wheelSpeed ?? 0) < STOPPED) p.onStuck?.();
+      } else startRotate(e.pointerId, x, y, e.timeStamp);
       return;
     }
     if (p.mode === 'view') {

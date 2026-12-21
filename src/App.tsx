@@ -3,6 +3,7 @@ import { KilnDoors } from './components/KilnDoors';
 import { PotStage, type PotStageHandle } from './components/PotStage';
 import { Shatter } from './components/Shatter';
 import { StepRail } from './components/StepRail';
+import { WheelPedal } from './components/WheelPedal';
 import { GlazeSurface } from './glaze/surface';
 import type { Firing } from './kiln/kiln';
 import { FireStep } from './screens/FireStep';
@@ -45,6 +46,13 @@ export default function App() {
   const [doorsOpen, setDoorsOpen] = useState(false);
   const [outcome, setOutcome] = useState<RevealOutcome>('deciding');
   const [shards, setShards] = useState<Snapshot | null>(null);
+  const [stuck, setStuck] = useState(false);
+  const stuckTimer = useRef(0);
+  const onStuck = useCallback(() => {
+    setStuck(true);
+    clearTimeout(stuckTimer.current);
+    stuckTimer.current = window.setTimeout(() => setStuck(false), 2600);
+  }, []);
   const stage = useRef<PotStageHandle>(null);
   const { step } = state;
   const glazing = step === 'glaze';
@@ -139,6 +147,9 @@ export default function App() {
               <PotStage
                 ref={stage}
                 profile={state.fired?.profile ?? state.profile}
+                rings={state.fired?.rings ?? state.rings}
+                wheelSpeed={state.wheelSpeed}
+                onStuck={onStuck}
                 surface={surface}
                 fired={firing?.textures}
                 mode={stageMode}
@@ -162,6 +173,20 @@ export default function App() {
                     Clear
                   </button>
                 </div>
+              )}
+              {step === 'throw' && (
+                <WheelPedal
+                  speed={state.wheelSpeed}
+                  onChange={(speed) => {
+                    dispatch({ type: 'setWheelSpeed', speed });
+                    if (stuck && speed > 0.04) setStuck(false);
+                  }}
+                />
+              )}
+              {step === 'throw' && stuck && (
+                <p className="stage-note is-stuck" role="status">
+                  The clay won’t budge on a still wheel. Give the pedal a press.
+                </p>
               )}
               {step === 'reveal' && state.fired && <KilnDoors key={state.fired.id} onOpen={() => setDoorsOpen(true)} />}
               {shards && <Shatter snap={shards} onDone={shardsDone} />}
